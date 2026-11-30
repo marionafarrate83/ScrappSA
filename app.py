@@ -155,7 +155,7 @@ def conversion_context():
         events.insert(0, {'name': 'page_viewed', 'data': {'type': 'contents'}})
         if request.endpoint == 'landing':
             events.append({'name': 'contents_viewed', 'data': {'type': 'contents'}, 'offer': True})
-    return {'tracking_config': {
+    return {'analytics_consent': tracking.measurement_allowed(request.cookies, request.headers), 'tracking_config': {
         'pixelId': tracking.pixel_id(), 'debug': tracking.enabled('OPENAI_ADS_DEBUG'),
         'consent': tracking.measurement_allowed(request.cookies, request.headers),
         'events': events, 'active': commercial or bool(events),
