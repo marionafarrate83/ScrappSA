@@ -1,4 +1,4 @@
-// Listas de prospectos de Google Maps. Son independientes de las del Directorio.
+// Listas de prospectos por ubicación. Son independientes de las del Directorio.
 const el = id => document.getElementById(id);
 const root = el('maps-lists');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -141,7 +141,7 @@ function csvCell(value) {
 }
 function exportList(list) {
   const columns = [...fields, 'status', 'note'];
-  const headers = ['Negocio','Categoría','Calificación','Reseñas','Teléfono','Email','Dirección','Sitio web','Google Maps','LinkedIn','Posible responsable','Cargo','Fuente del responsable','Confianza','Resumen de reseñas','Seguimiento','Nota'];
+  const headers = ['Negocio','Categoría','Calificación','Reseñas','Teléfono','Email','Dirección','Sitio web','Ver ubicación','LinkedIn','Posible responsable','Cargo','Fuente del responsable','Confianza','Resumen de reseñas','Seguimiento','Nota'];
   const csv = '﻿' + [headers, ...list.items.map(row => columns.map(key => row[key]))].map(row => row.map(csvCell).join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'})), link = document.createElement('a');
   link.href = url; link.download = `ScrapSA_Maps_${list.name.replace(/[^\p{L}\p{N}-]/gu, '_').slice(0, 60)}.csv`; link.click();
@@ -173,7 +173,7 @@ function renderListRows() {
   const rows = list.items.map((row, index) => ({row, index})).filter(({row}) => (!status || row.status === status) && (!q || normalize([row.nombre, row.note, row.direccion, row.email, row.telefono, row.lider_nombre].join(' ')).includes(q)));
   el('maps-list-rows').innerHTML = rows.map(({row: r, index}) => `<tr>
     <td><span class="dir-company">${escape(r.nombre || 'Sin nombre')}</span><span class="dir-sub">${escape([r.categoria, r.direccion].filter(Boolean).join(' · '))}</span>${r.lider_nombre ? `<span class="dir-sub">Posible responsable: ${escape(r.lider_nombre)}${r.lider_cargo ? ` · ${escape(r.lider_cargo)}` : ''}</span>` : ''}</td>
-    <td>${[escape(r.telefono), r.email ? `<a class="dir-contact-link" href="mailto:${encodeURIComponent(r.email)}">${escape(r.email)}</a>` : '', externalLink(r.sitio_web, 'Sitio web'), externalLink(r.google_maps_url, 'Google Maps'), externalLink(r.linkedin_url, 'LinkedIn')].filter(Boolean).join('<br>') || '<span class="dir-sub">Sin contacto</span>'}</td>
+    <td>${[escape(r.telefono), r.email ? `<a class="dir-contact-link" href="mailto:${encodeURIComponent(r.email)}">${escape(r.email)}</a>` : '', externalLink(r.sitio_web, 'Sitio web'), externalLink(r.google_maps_url, 'Ver ubicación'), externalLink(r.linkedin_url, 'LinkedIn')].filter(Boolean).join('<br>') || '<span class="dir-sub">Sin contacto</span>'}</td>
     <td><select class="dir-list-status" data-maps-status="${index}" aria-label="Seguimiento de ${escape(r.nombre)}">${statuses.map(s => `<option${s === r.status ? ' selected' : ''}>${s}</option>`).join('')}</select></td>
     <td><input class="dir-list-note" data-maps-note="${index}" aria-label="Nota de ${escape(r.nombre)}" value="${escape(r.note)}" maxlength="2000" placeholder="Agregar nota…"></td>
     <td><button type="button" class="dir-close" data-maps-remove="${index}" aria-label="Quitar ${escape(r.nombre)}">✕</button></td>

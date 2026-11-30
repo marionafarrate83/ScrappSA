@@ -20,7 +20,7 @@ FIELDS = ['id', 'name', 'legal_name', 'sector', 'size', 'staff', 'state_name',
           'scian', 'activity', 'score', 'registered', 'latitude', 'longitude']
 HEADERS = ['ID', 'Empresa', 'Razón social', 'Sector', 'Tamaño', 'Personal', 'Estado',
            'Municipio', 'Código postal', 'Dirección', 'Teléfono', 'Email', 'Sitio web',
-           'SCIAN', 'Actividad', 'Calidad', 'Registro DENUE', 'Latitud', 'Longitud']
+           'SCIAN', 'Actividad', 'Calidad', 'Registro del establecimiento', 'Latitud', 'Longitud']
 
 
 def database_path():

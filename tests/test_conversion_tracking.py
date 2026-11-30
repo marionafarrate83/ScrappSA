@@ -59,7 +59,7 @@ class TrackingTests(unittest.TestCase):
         with self.client.session_transaction() as session:
             cid = session['tracking_context_id']
         with patch.object(application.stripe, 'api_key', 'test'), patch.object(application.stripe.checkout.Session, 'create', return_value=SimpleNamespace(url='https://stripe.example')) as create:
-            self.assertEqual(self.client.post('/checkout', data={'name': 'Ana', 'email': 'ana@example.com'}).status_code, 303)
+            self.assertEqual(self.client.post('/checkout', data={'accept_terms': 'yes', 'name': 'Ana', 'email': 'ana@example.com'}).status_code, 303)
         snapshot_id = create.call_args.kwargs['metadata']['tracking_context_id']
         snapshot = self.contexts.find_one({'_id': snapshot_id})
         self.assertEqual(snapshot['consent_context_id'], cid)

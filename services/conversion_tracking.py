@@ -67,6 +67,8 @@ def confirm_purchase(collection, stripe_data, context, source_url):
             'amount_paid': stripe_data.get('amount_total'),
             'currency': str(stripe_data.get('currency') or '').upper(),
             'livemode': stripe_data.get('livemode') is True,
+            'terms_acceptance': {'version': metadata.get('terms_version'),
+                                 'accepted_at': metadata.get('terms_accepted_at')},
             'attribution': context.get('attribution', {}),
             'measurement_consent': context.get('consent') is True}
     amount = data['amount_paid']

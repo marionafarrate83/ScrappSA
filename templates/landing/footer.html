@@ -5,10 +5,11 @@
     <p>Contacto y soporte: <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
   </div>
   <nav aria-label="Pie de página">
-    <a href="#como-funciona">Cómo funciona</a>
-    <a href="#precios">Precio</a>
-    <a href="#preguntas">Preguntas frecuentes</a>
+    <a href="/{{ utm_suffix }}#como-funciona">Cómo funciona</a>
+    <a href="/{{ utm_suffix }}#precios">Precio</a>
+    <a href="/{{ utm_suffix }}#preguntas">Preguntas frecuentes</a>
     <a href="/login">Ingresar</a>
+    <a href="{{ url_for('legal') }}">Legales · Términos y condiciones</a>
   </nav>
-  <p class="fine">Datos del directorio: DENUE / INEGI, edición 2026. © 2026 ScrapSA.app</p>
+  <p class="fine">© 2026 ScrapSA.app</p>
 </footer>

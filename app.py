@@ -36,6 +36,7 @@ from services import conversion_tracking as tracking
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'cambia-esto-en-produccion')
 SUPPORT_EMAIL = 'hola@scrapsa.app'
+TERMS_VERSION = '2026-11-30'
 
 # ── MongoDB ─────────────────────────────────────────────────
 _mongo_client = None
@@ -1001,6 +1002,16 @@ def admin_change_password(user_id):
 
 
 # ── Landing pública ─────────────────────────────────────────
+@app.route('/legales')
+def legal():
+    return render_template('legal.html')
+
+
+@app.route('/terminos-y-condiciones')
+def terms():
+    return redirect(url_for('legal'), code=301)
+
+
 @app.route("/")
 def landing():
     if 'user_id' in session:
@@ -1221,7 +1232,7 @@ def download(job_id: str, fmt: str):
     job = jobs[job_id]
     results = job["results"]
     if job.get("kind") == "maps":
-        slug = f"google_maps_{job['query']}_{job['location']}".replace(" ", "_")
+        slug = f"negocios_{job['query']}_{job['location']}".replace(" ", "_")
     elif job.get("kind") == "economic_activity":
         slug = f"actividad_economica_{job['location']}".replace(" ", "_")
     elif job.get("kind") == "prices":
@@ -1284,6 +1295,9 @@ def checkout():
         email = (request.form.get('email') or '').strip().lower()
         if not name or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', email):
             return render_template('checkout.html', plan=plan, stripe_configured=stripe_configured, error='Completa tu nombre e ingresa un correo electrónico válido.'), 400
+        if request.form.get('accept_terms') != 'yes':
+            return render_template('checkout.html', plan=plan, stripe_configured=stripe_configured,
+                                   error='Debes aceptar los términos y condiciones para continuar al pago.'), 400
 
         if stripe.api_key:
             try:
@@ -1316,6 +1330,7 @@ def checkout():
                         'unit_amount': selected['amount'],
                     }, 'quantity': 1}],
                     metadata={'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime',
+                              'terms_version': TERMS_VERSION, 'terms_accepted_at': datetime.utcnow().isoformat() + 'Z',
                               'tracking_version': '1', 'tracking_context_id': checkout_context_id},
                     payment_intent_data={'metadata': {'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime'}},
                     success_url=url_for('checkout_success', _external=True) + '?session_id={CHECKOUT_SESSION_ID}',
@@ -1423,7 +1438,7 @@ def send_purchase_confirmation(email: str, name: str, plan: str, register_url: s
         <p>Hola {safe_name},</p>
         <p>Tu compra de <strong>ScrapSA {plan_name}</strong> por <strong>{amount}</strong> fue confirmada.</p>
         <p>Es un pago único, sin mensualidades ni renovación automática. El fin de la oferta no cambia la vigencia de tu acceso.</p>
-        <p>Incluye el directorio de empresas de México, listas de prospectos, exportaciones y las herramientas de Google Maps y actividad económica.</p>
+        <p>Incluye el directorio de empresas de México, listas de prospectos, exportaciones y las herramientas de búsqueda de negocios y actividad económica.</p>
         <p>Ya puedes crear tu cuenta con el correo <strong>{safe_email}</strong>.</p>
         {f'<p style="margin:24px 0"><a href="{safe_register_url}" style="display:inline-block;padding:14px 22px;border-radius:10px;background:#C6F432;color:#0B1526;text-decoration:none;font-weight:700">Crear mi cuenta</a></p>' if register_url else ''}
         <p style="color:#475569;font-size:13px">¿Necesitas ayuda con tu pago o acceso? Escríbenos a <a href="mailto:{SUPPORT_EMAIL}">{SUPPORT_EMAIL}</a>. Si no realizaste esta compra, contáctanos por ese medio o responde a este correo.</p>

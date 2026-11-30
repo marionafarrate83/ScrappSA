@@ -72,3 +72,6 @@ input:-webkit-autofill { -webkit-text-fill-color: var(--text-primary); box-shado
   .auth-wrap { padding: 28px 16px; }
   .auth-card { padding: 26px 20px; }
 }
+
+.terms-acceptance { display: flex; align-items: flex-start; gap: 10px; margin: 16px 0; font-size: .875rem; line-height: 1.5; cursor: pointer; }
+.terms-acceptance input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; margin: 2px 0 0; accent-color: var(--accent); }

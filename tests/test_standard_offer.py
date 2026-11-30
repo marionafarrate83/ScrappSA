@@ -37,7 +37,7 @@ class StandardOfferTests(unittest.TestCase):
 
     def test_form_plan_cannot_reactivate_pro(self):
         with patch.object(application.stripe.checkout.Session, 'create', return_value=SimpleNamespace(url='https://checkout.stripe.com/test')) as create:
-            response = self.client.post('/checkout', data={'plan':'pro', 'name':'Ana', 'email':'ana@example.com'})
+            response = self.client.post('/checkout', data={'accept_terms': 'yes', 'plan':'pro', 'name':'Ana', 'email':'ana@example.com'})
         self.assertEqual(response.status_code, 303)
         options = create.call_args.kwargs
         self.assertEqual(options['mode'], 'payment')
@@ -45,10 +45,31 @@ class StandardOfferTests(unittest.TestCase):
         self.assertEqual(options['metadata']['access_type'], 'lifetime')
         self.assertEqual(options['line_items'][0]['price_data']['unit_amount'], 52000)
         self.assertNotIn('recurring', options['line_items'][0]['price_data'])
+        self.assertEqual(options['metadata']['terms_version'], application.TERMS_VERSION)
+        self.assertTrue(options['metadata']['terms_accepted_at'].endswith('Z'))
+
+    def test_checkout_requires_explicit_terms_acceptance_on_server(self):
+        with patch.object(application.stripe.checkout.Session, 'create') as create:
+            for value in (None, '', 'no', 'true'):
+                data = {'name': 'Ana', 'email': 'ana@example.com'}
+                if value is not None:
+                    data['accept_terms'] = value
+                response = self.client.post('/checkout', data=data)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn('Debes aceptar los términos', response.get_data(as_text=True))
+            create.assert_not_called()
+
+    def test_checkout_checkbox_starts_unchecked_and_pay_disabled(self):
+        html = self.client.get('/checkout').get_data(as_text=True)
+        checkbox = html.split('id="accept-terms"', 1)[1].split('>', 1)[0]
+        self.assertIn('required', checkbox)
+        self.assertNotIn('checked', checkbox)
+        button = html.split('id="checkout-pay"', 1)[1].split('>', 1)[0]
+        self.assertIn('disabled', button)
 
     def test_no_payment_configuration_cannot_grant_demo_access(self):
         with patch.object(application.stripe, 'api_key', ''):
-            response = self.client.post('/checkout', data={'name':'Ana', 'email':'ana@example.com'})
+            response = self.client.post('/checkout', data={'accept_terms': 'yes', 'name':'Ana', 'email':'ana@example.com'})
             self.assertEqual(response.status_code, 503)
             self.assertIn('Pago no disponible', response.get_data(as_text=True))
         with self.client.session_transaction() as session:
@@ -56,7 +77,7 @@ class StandardOfferTests(unittest.TestCase):
 
     def test_invalid_email_keeps_real_payment_context(self):
         with patch.object(application.stripe.checkout.Session, 'create') as create:
-            response = self.client.post('/checkout', data={'name':'Ana', 'email':'invalid'})
+            response = self.client.post('/checkout', data={'accept_terms': 'yes', 'name':'Ana', 'email':'invalid'})
             create.assert_not_called()
         self.assertEqual(response.status_code,400)
         self.assertIn('correo electrónico válido',response.get_data(as_text=True))
@@ -64,7 +85,7 @@ class StandardOfferTests(unittest.TestCase):
 
     def test_payment_error_is_visible_without_internal_details(self):
         with patch.object(application.stripe.checkout.Session, 'create', side_effect=RuntimeError('private-provider-detail')), patch.object(self.app.logger, 'exception'):
-            response = self.client.post('/checkout', data={'name':'Ana','email':'ana@example.com'})
+            response = self.client.post('/checkout', data={'accept_terms': 'yes', 'name':'Ana','email':'ana@example.com'})
         self.assertEqual(response.status_code,502)
         self.assertIn('No se pudo abrir el pago',response.get_data(as_text=True))
         self.assertNotIn('private-provider-detail',response.get_data(as_text=True))

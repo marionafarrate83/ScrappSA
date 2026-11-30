@@ -19,6 +19,7 @@
     {% if is_admin %}
     <a href="/admin" class="topbar-link">Admin</a>
     {% endif %}
+    <a href="{{ url_for('legal') }}" class="topbar-link">Legales</a>
     <a href="/logout" class="topbar-link">Cerrar sesión</a>
     <a href="mailto:{{ support_email }}" class="topbar-link" aria-label="Contactar a soporte: {{ support_email }}">Soporte</a>
   </div>
@@ -41,7 +42,7 @@
 
 	    <div id="activity-form" class="hidden">
 	      <h2>Actividad económica</h2>
-          <p class="panel-help">Explora negocios de Google Maps por giro y zona. Los conteos pueden incluir un negocio en más de un giro.</p>
+          <p class="panel-help">Explora negocios por giro y zona. Los conteos pueden incluir un negocio en más de un giro.</p>
 
 	      <div class="field">
 	        <label>Ciudad / Zona</label>
@@ -70,7 +71,7 @@
 	    </div>
 
     <div id="maps-form" class="hidden">
-      <h2>Google Maps</h2>
+      <h2>Búsqueda de negocios</h2>
       <p class="panel-help">Consulta información pública disponible. Las búsquedas pueden tardar; los datos de contacto y las coincidencias de responsables requieren revisión.</p>
 
       <div class="field">
@@ -100,7 +101,7 @@
       </div>
 
       <div class="check-row">
-        <label><input id="inp-maps-browser" type="checkbox" checked /> Buscar más resultados en Google Maps</label>
+        <label><input id="inp-maps-browser" type="checkbox" checked /> Ampliar la búsqueda de negocios</label>
         <label><input id="inp-maps-enrich" type="checkbox" /> Consultar la ficha de cada negocio</label>
         <label><input id="inp-maps-linkedin" type="checkbox" /> Buscar posibles responsables en LinkedIn</label>
         <label><input id="inp-maps-open" type="checkbox" /> Abierto ahora</label>
@@ -243,11 +244,11 @@ function setMode(mode) {
 	    mode === 'economic_activity'
 	      ? 'Explora negocios por giro en una zona'
 	      : mode === 'maps'
-	      ? 'Busca lugares y negocios en Google Maps'
+	      ? 'Busca lugares y negocios por ubicación'
 	      : 'Ingresa un oficio y ciudad para comenzar';
 	  $('empty-help').textContent =
 	    mode === 'economic_activity'
-	      ? 'Compara coincidencias de Google Maps por giro; los resultados no son un censo completo.'
+	      ? 'Compara negocios por giro y ubicación; los resultados no son un censo completo.'
 	      : mode === 'maps'
 	      ? 'Personaliza zona, radio, calificación y datos requeridos'
       : 'Los resultados aparecerán aquí en tiempo real';
@@ -298,7 +299,7 @@ $('inp-maps-location').addEventListener('keydown', e => { if (e.key === 'Enter')
 	  $('log-title').textContent = isActivity
 	    ? `Explorando actividad económica en ${location}…`
 	    : isMaps
-	    ? `Buscando "${query}" en Google Maps…`
+	    ? `Buscando "${query}" por ubicación…`
     : `Buscando "${query}" en ${location}…`;
   $('log-card').classList.remove('hidden');
 	  renderHeader();
@@ -453,7 +454,7 @@ function appendLog(msg, cls = '') {
         <th data-col="lider_nombre">Posible responsable <i class="sort-icon">↕</i></th>
         <th data-col="lider_cargo">Cargo <i class="sort-icon">↕</i></th>
         <th data-col="linkedin_url">LinkedIn <i class="sort-icon">↕</i></th>
-        <th data-col="google_maps_url">Google Maps <i class="sort-icon">↕</i></th>
+        <th data-col="google_maps_url">Ubicación <i class="sort-icon">↕</i></th>
       </tr>
     `;
     $('filter-input').placeholder = 'Filtrar por nombre, correo, teléfono, calificación o estado…';

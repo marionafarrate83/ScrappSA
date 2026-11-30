@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Legales · Términos y condiciones | ScrapSA.app</title>
+  <meta name="description" content="Términos de uso, condiciones de compra y contacto de soporte de ScrapSA.app.">
+  {% include 'partials/brand_head.html' %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='brand/landing.css') }}">
+</head>
+<body>
+  <header class="wrap site-header">
+    {% include 'partials/logo.html' %}
+    <a class="btn btn-secondary" href="{{ url_for('landing') }}">Volver al inicio</a>
+  </header>
+  <main class="wrap section" style="max-width: 840px">
+    <p class="eyebrow">Legales</p>
+    <h1>Términos y condiciones</h1>
+    <p class="fine">Versión del 30 de noviembre de 2026.</p>
+    <p>Estas condiciones describen el acceso y uso de ScrapSA.app y la compra de su paquete Estándar. Consulta esta versión antes de comprar. Para aclaraciones sobre el servicio o tu compra, escribe a <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+
+    <h2>1. Qué ofrece el servicio</h2>
+    <p>ScrapSA ofrece herramientas para consultar información de empresas, filtrar resultados, organizar listas de prospectos, registrar seguimiento y exportar información. Algunas funciones consultan fuentes externas y pueden depender de su disponibilidad, de la conexión del usuario y de la configuración de los servicios asociados.</p>
+
+    <h2>2. Compra y acceso individual</h2>
+    <p>El paquete Estándar se adquiere mediante un pago único. El importe y la moneda aplicables se muestran en el resumen de compra antes de confirmar el pago. No hay mensualidades ni renovaciones automáticas.</p>
+    <p>El acceso individual no tiene una fecha de vencimiento programada. El fin de una promoción no reduce su vigencia. Esto no implica una garantía de operación perpetua de la plataforma o de servicios externos. Cualquier cambio material en el servicio debe respetar las condiciones de la compra y los derechos que correspondan al consumidor.</p>
+    <p>El pago se procesa mediante Stripe. El acceso se habilita al confirmar el pago y completar la creación de la cuenta. Un pago pendiente, cancelado o rechazado no constituye una compra confirmada. Si un pago confirmado no habilita tu acceso, contacta a soporte para su revisión.</p>
+
+    <h2>3. Cuenta y uso permitido</h2>
+    <p>Proporciona información de registro correcta, protege tus credenciales y reporta accesos no autorizados. El acceso es individual. No está permitido eludir controles de seguridad, intentar acceder a cuentas ajenas, sobrecargar deliberadamente el servicio o utilizarlo para actividades ilícitas.</p>
+    <p>Al contactar prospectos, el usuario debe respetar la privacidad, las solicitudes de no contacto y las disposiciones aplicables a las comunicaciones comerciales. Que un dato esté disponible públicamente no significa que cualquier tratamiento o uso esté autorizado.</p>
+
+    <h2>4. Alcance y calidad de la información</h2>
+    <p>La información empresarial puede ser incompleta, haber cambiado o contener errores. La presencia de un establecimiento en los resultados no garantiza que siga operando ni que cuente con un teléfono, correo, sitio web o responsable vigente. Verifica los datos antes de tomar decisiones o contactar a una persona.</p>
+    <p>Los conteos y comparaciones son orientativos y no representan un censo completo. Las coincidencias de responsables y los resúmenes generados con inteligencia artificial requieren revisión humana. El servicio no garantiza ventas, respuestas de prospectos ni resultados comerciales específicos.</p>
+    <p>Las marcas, contenidos y enlaces de terceros pertenecen a sus respectivos titulares. Su presencia no implica afiliación, patrocinio o autorización de sus titulares a ScrapSA. El acceso a fuentes públicas no transfiere derechos sobre ellas; su reutilización queda sujeta a las licencias y condiciones aplicables.</p>
+
+    <h2>5. Listas, exportaciones y disponibilidad</h2>
+    <p>Las listas que se guardan en el navegador dependen del equipo, navegador y usuario utilizados. No se sincronizan automáticamente entre dispositivos y pueden perderse al borrar datos del navegador. Descarga copias de la información que necesites conservar. Las exportaciones y búsquedas están sujetas a los límites informados en la aplicación.</p>
+    <p>Pueden presentarse interrupciones por mantenimiento, conectividad o cambios en fuentes externas. Si una incidencia impide utilizar lo adquirido, contacta a soporte para evaluar una solución. Estas condiciones no excluyen las responsabilidades ni los remedios que correspondan conforme a la ley.</p>
+
+    <h2>6. Aclaraciones, cancelaciones y reembolsos</h2>
+    <p>Para reportar un cargo duplicado, un pago no reconocido, una falla de acceso o solicitar una cancelación o reembolso, escribe a <a href="mailto:{{ support_email }}">{{ support_email }}</a> con el correo de compra y una referencia de la operación. No envíes contraseñas ni datos completos de tarjetas.</p>
+    <p>La solicitud se revisará conforme a las circunstancias de la compra y la legislación aplicable. No se establece una renuncia general a devoluciones, garantías o derechos del consumidor. Las controversias pueden presentarse ante las autoridades competentes; estas condiciones no imponen una jurisdicción exclusiva ni limitan ese derecho.</p>
+
+    <h2>7. Datos y medición</h2>
+    <p>El servicio utiliza datos de cuenta y de compra para autenticar usuarios, habilitar el acceso y atender solicitudes. Puede emplear herramientas de medición publicitaria conforme a las preferencias de consentimiento aplicables. Puedes solicitar información o comunicar tus preferencias escribiendo a soporte. Esta sección no sustituye un aviso de privacidad específico.</p>
+
+    <h2>8. Cambios y contacto</h2>
+    <p>Las actualizaciones de estos términos deben indicar su fecha. No modifican retroactivamente las condiciones de compras anteriores en perjuicio del consumidor. Cuando un cambio requiera aceptación o comunicación adicional, deberá solicitarse o comunicarse por el medio correspondiente.</p>
+    <p>Contacto y soporte: <a href="mailto:{{ support_email }}">{{ support_email }}</a>.</p>
+  </main>
+  {% include 'landing/footer.html' %}
+</body>
+</html>

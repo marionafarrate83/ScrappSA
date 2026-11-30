@@ -66,7 +66,7 @@ class BrandingTests(unittest.TestCase):
         with patch.object(application.stripe, 'api_key', 'test-only'), \
                 patch.object(application.stripe.checkout.Session, 'create',
                              return_value=SimpleNamespace(url='https://checkout.stripe.com/test')) as create:
-            response = self.client.post('/checkout?utm_source=meta', data={'name': 'Ana', 'email': 'ana@example.com'})
+            response = self.client.post('/checkout?utm_source=meta', data={'accept_terms': 'yes', 'name': 'Ana', 'email': 'ana@example.com'})
         self.assertEqual(response.status_code, 303)
         self.assertEqual(create.call_args.kwargs['line_items'][0]['price_data']['unit_amount'], 52000)
         self.assertNotIn('utm', str(create.call_args.kwargs))
