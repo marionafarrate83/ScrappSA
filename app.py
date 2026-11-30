@@ -35,6 +35,7 @@ from services import conversion_tracking as tracking
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'cambia-esto-en-produccion')
+SUPPORT_EMAIL = 'hola@scrapsa.app'
 
 # ── MongoDB ─────────────────────────────────────────────────
 _mongo_client = None
@@ -80,7 +81,7 @@ STRIPE_PLANS = {
 @app.context_processor
 def standard_offer_context():
     selected = STRIPE_PLANS['estandar']
-    return {'utm_suffix': utm_suffix(request.args), 'standard_offer': {
+    return {'support_email': SUPPORT_EMAIL, 'utm_suffix': utm_suffix(request.args), 'standard_offer': {
         **selected, 'price': f"${selected['amount'] / 100:,.0f} MXN",
         'access': 'Pago único', 'availability': 'Oferta por tiempo limitado',
     }}
@@ -1425,7 +1426,7 @@ def send_purchase_confirmation(email: str, name: str, plan: str, register_url: s
         <p>Incluye el directorio de empresas de México, listas de prospectos, exportaciones y las herramientas de Google Maps y actividad económica.</p>
         <p>Ya puedes crear tu cuenta con el correo <strong>{safe_email}</strong>.</p>
         {f'<p style="margin:24px 0"><a href="{safe_register_url}" style="display:inline-block;padding:14px 22px;border-radius:10px;background:#C6F432;color:#0B1526;text-decoration:none;font-weight:700">Crear mi cuenta</a></p>' if register_url else ''}
-        <p style="color:#475569;font-size:13px">Si no realizaste esta compra, responde a este correo.</p>
+        <p style="color:#475569;font-size:13px">¿Necesitas ayuda con tu pago o acceso? Escríbenos a <a href="mailto:{SUPPORT_EMAIL}">{SUPPORT_EMAIL}</a>. Si no realizaste esta compra, contáctanos por ese medio o responde a este correo.</p>
       </div>
     </div>
     """
@@ -1434,7 +1435,7 @@ def send_purchase_confirmation(email: str, name: str, plan: str, register_url: s
         response = requests.post(
             'https://api.resend.com/emails',
             headers={'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'},
-            json={'from': sender, 'to': [email], 'subject': subject, 'html': html},
+            json={'from': sender, 'to': [email], 'reply_to': SUPPORT_EMAIL, 'subject': subject, 'html': html},
             timeout=20,
         )
         response.raise_for_status()

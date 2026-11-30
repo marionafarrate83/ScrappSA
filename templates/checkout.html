@@ -31,6 +31,7 @@
         <button class="btn" type="submit" {% if not stripe_configured %}disabled{% endif %}>{% if stripe_configured %}Pagar {{ standard_offer.price }}{% else %}Pago no disponible{% endif %}</button>
         <p class="fine">Pago único por un acceso individual. El fin de la promoción no cambia la vigencia de tu acceso. Tu cuenta se habilita después de confirmar el pago.</p>
         <a class="back" href="/{{ utm_suffix }}#precios">Volver a la oferta</a>
+        <p class="fine">¿Necesitas ayuda con tu compra? <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
       </aside></div>
     </form>
   </main>
