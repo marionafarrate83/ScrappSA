@@ -2,6 +2,7 @@
 <script>
 !function(w,d,s,u){if(w.oaiq)return;var q=function(){q.q.push(arguments)};q.q=[];w.oaiq=q;var j=d.createElement(s);j.async=1;j.src=u;var f=d.getElementsByTagName(s)[0];f.parentNode.insertBefore(j,f);}(window,document,"script","https://bzrcdn.openai.com/sdk/oaiq.min.js");
 oaiq("init",{pixelId:"L9b1vvZNy7nsAuLZUQDTna",debug:true});
+oaiq("measure", "contents_viewed", { type: "contents" });
 </script>
 <link rel="icon" href="{{ url_for('static', filename='brand/img/favicon.ico') }}" sizes="48x48">
 <link rel="icon" href="{{ url_for('static', filename='brand/img/favicon.svg') }}" type="image/svg+xml">
