@@ -2,6 +2,7 @@
 import calendar
 import hashlib
 import os
+import re
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -26,6 +27,30 @@ def event_id(kind, identifier):
     return 'scrapsa_' + kind + '_' + hashlib.sha256(str(identifier).encode()).hexdigest()
 
 
+def normalize_email(email):
+    value = email.strip().lower() if isinstance(email, str) else ''
+    return value if len(value) <= 254 and re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+', value) else ''
+
+
+def browser_user(email=None, customer_id=None):
+    """Only supported hashes; never fabricate a pre-registration customer ID."""
+    user = {}
+    email = normalize_email(email)
+    if email:
+        user['email_sha256'] = hashlib.sha256(email.encode('utf-8')).hexdigest()
+    if customer_id is not None:
+        identifier = str(customer_id).strip()
+        if identifier:
+            user['external_id_sha256'] = hashlib.sha256(identifier.encode('utf-8')).hexdigest()
+    return user
+
+
+def stripe_email(stripe_data):
+    details = stripe_data.get('customer_details') or {}
+    metadata = stripe_data.get('metadata') or {}
+    return normalize_email(details.get('email') or stripe_data.get('customer_email') or metadata.get('email'))
+
+
 def measurement_allowed(cookies, headers):
     if headers.get('Sec-GPC') == '1' or headers.get('DNT') == '1':
         return False
@@ -35,7 +60,7 @@ def measurement_allowed(cookies, headers):
     return preference == 'granted' or not enabled('OPENAI_ADS_CONSENT_REQUIRED')
 
 
-def openai_order_event(business_event, context, source_url):
+def openai_order_event(business_event, context, source_url, identity=None):
     """OpenAI adapter; business-event fields are independent of this API schema."""
     event = {'id': business_event['id'], 'type': 'order_created',
              'timestamp_ms': business_event['occurred_at_ms'],
@@ -45,12 +70,20 @@ def openai_order_event(business_event, context, source_url):
     last = context.get('attribution', {}).get('last_touch', {})
     if last.get('oppref'):
         event['oppref'] = last['oppref']
+    user = {}
+    identity = identity or {}
+    if identity.get('email_sha256'):
+        user['emails_sha256'] = [identity['email_sha256']]
+    if identity.get('external_id_sha256'):
+        user['external_ids_sha256'] = [identity['external_id_sha256']]
     if context.get('obref'):
-        event['user'] = {'obref': context['obref']}
+        user['obref'] = context['obref']
+    if user:
+        event['user'] = user
     return event
 
 
-def confirm_purchase(collection, stripe_data, context, source_url):
+def confirm_purchase(collection, stripe_data, context, source_url, customer_id=None):
     """Atomic, idempotent purchase + embedded outbox. Legacy purchases stay untracked."""
     if stripe_data.get('payment_status') != 'paid':
         return None
@@ -59,9 +92,8 @@ def confirm_purchase(collection, stripe_data, context, source_url):
     sid = stripe_data['id']
     metadata = stripe_data.get('metadata') or {}
     now = datetime.utcnow()
-    details = stripe_data.get('customer_details') or {}
     data = {'stripe_session_id': sid, 'stripe_payment_intent': stripe_data.get('payment_intent'),
-            'email': (metadata.get('email') or details.get('email') or '').strip().lower(),
+            'email': stripe_email(stripe_data),
             'name': metadata.get('name', ''), 'plan': metadata.get('plan', 'estandar'),
             'status': 'paid', 'created_at': now, 'confirmed_at': now,
             'amount_paid': stripe_data.get('amount_total'),
@@ -80,7 +112,8 @@ def confirm_purchase(collection, stripe_data, context, source_url):
         data['business_event'] = {'id': eid, 'name': 'purchase_paid',
                                   'occurred_at_ms': int(time.time() * 1000),
                                   'amount': amount, 'currency': data['currency']}
-        event = openai_order_event(data['business_event'], context, source_url)
+        event = openai_order_event(data['business_event'], context, source_url,
+                                   browser_user(data['email'], customer_id))
         data['conversion'] = {'event_id': eid, 'pixel_id': pixel_id(), 'event': event,
                               'context_id': context.get('consent_context_id', context.get('_id')), 'status': 'pending',
                               'attempts': 0, 'next_attempt_at': now}
@@ -105,7 +138,13 @@ def browser_order(purchase, contexts=None):
             return None
         if not context or context.get('consent') is not True:
             return None
-    return {'name': 'order_created', 'data': conversion['event']['data'],
+    user = conversion['event'].get('user', {})
+    identity = {}
+    if user.get('emails_sha256'):
+        identity['email_sha256'] = user['emails_sha256'][0]
+    if user.get('external_ids_sha256'):
+        identity['external_id_sha256'] = user['external_ids_sha256'][0]
+    return {'name': 'order_created', 'data': conversion['event']['data'], 'user': identity,
             'id': conversion['event_id'], 'pixelId': conversion['pixel_id']}
 
 

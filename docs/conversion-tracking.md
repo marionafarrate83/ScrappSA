@@ -137,7 +137,7 @@ Cada intento de checkout crea una copia de la atribución para Stripe. Visitas p
 
 Se conservan las cinco UTMs, `oppref`, y los identificadores existentes `gclid`, `fbclid` y `msclkid`. Solo se envían a OpenAI `oppref` y, si existe, `user.obref` obtenido de `__obref`. También se recupera el `oppref` original de la cookie `__oppref` cuando no está en la URL. Los identificadores de otras plataformas y las UTMs no se añaden al payload OpenAI.
 
-No se envían correos sin hash, contraseñas, tokens de registro ni datos de tarjeta mediante el adaptador. No se incorporó enriquecimiento con correo/teléfono; es opcional y queda pendiente de una decisión de consentimiento y necesidad de matching. No se eliminan integraciones existentes ni se añaden IDs ficticios para otras plataformas.
+No se envían correos sin hash, contraseñas, tokens de registro ni datos de tarjeta mediante el adaptador. Se incorpora el hash del correo ya disponible y del ID interno de una cuenta existente, siempre que haya consentimiento de medición. No se recopilan teléfonos ni otros datos adicionales para mejorar las métricas. No se eliminan integraciones existentes ni se añaden IDs ficticios para otras plataformas.
 
 ## OpenAI Ads Manager
 
@@ -174,7 +174,7 @@ node --check static/js/tracking.js
 git diff --check
 ```
 
-**Resultado local: 51 pruebas Python y 8 pruebas JavaScript aprobadas.** También pasaron la comprobación de sintaxis y `git diff --check`. El entorno local muestra una advertencia preexistente de urllib3/LibreSSL; no impidió las pruebas.
+**Resultado local actualizado: 61 pruebas Python y 15 pruebas JavaScript aprobadas.** También pasaron la comprobación de sintaxis y `git diff --check`. El entorno local muestra una advertencia preexistente de urllib3/LibreSSL; no impidió las pruebas.
 
 Las pruebas cubren landing y oferta, checkout, pagos exitosos/pendientes/rechazados/cancelados, webhook sin retorno, pagos asíncronos, firma inválida, recargas, concurrencia y duplicados, importes/moneda, atribución, consentimiento, test/live, registro válido/inválido, timeout, reintentos, lease, expiración y falta de credenciales. Se usan un doble Mongo con lock y un DOM simulado: no equivalen a una prueba de integración contra MongoDB real, Stripe y el SDK remoto.
 
@@ -197,3 +197,62 @@ Límites operativos:
 - [Supported Events](https://developers.openai.com/ads/supported-events): nombres, tipos y unidades monetarias menores.
 - [Conversion Tracking](https://developers.openai.com/ads/conversion-tracking): configuración, validación, monitoreo y asociación a campañas.
 - [Troubleshooting](https://developers.openai.com/ads/troubleshooting): comprobaciones de configuración y entrega.
+
+
+## Identificación de usuarios en OpenAI Ads
+
+La revisión encontró que `oaiq("init", ...)` no recibía un objeto `user` y que el evento CAPI solo incluía `obref`. Eso explica que la implementación anterior no proporcionara hashes explícitos de correo o cliente; la mejora de métricas debe confirmarse con eventos nuevos, no inferirse a partir del código.
+
+### Datos y origen
+
+| Momento | Correo | ID externo |
+| --- | --- | --- |
+| Visitante anónimo | Se omite si no está disponible | Se omite |
+| Usuario con sesión autenticada, en una página que ya mide eventos | Correo de la sesión autenticada | `_id` de la cuenta de MongoDB |
+| Inicio de checkout | Correo válido del formulario, tras aceptar términos y con permiso de medición | Solo se conserva un ID ya conocido si corresponde al mismo correo; no se crea uno |
+| Compra confirmada | `customer_details.email` de Stripe; como alternativas disponibles, `customer_email` o metadata de la sesión validada | `_id` de una cuenta existente localizada por ese correo; si no existe se omite |
+| Registro completado | Correo guardado al crear la cuenta | `_id` devuelto por la inserción exitosa |
+
+No se genera una identidad antes del registro. Una primera compra puede tener correo identificado y carecer todavía de ID externo; el registro posterior sí tiene ambos. No se usa el correo, una sesión de navegador ni el identificador de Stripe como sustituto del ID interno de cliente.
+
+El correo se recorta y convierte a minúsculas. El ID externo se recorta conservando su capitalización. Ambos se codifican como UTF-8 y se hashean con SHA-256; se envían como 64 caracteres hexadecimales en minúsculas. Las funciones de normalización y hashing del servidor están centralizadas en `services/conversion_tracking.py`.
+
+### Navegador y checkout
+
+Flask serializa exclusivamente `email_sha256` y `external_id_sha256` en `tracking_config.user`, cuando están disponibles y existe permiso de medición. Los eventos pendientes de compra y registro pueden aportar su propio objeto de hashes para actualizar `init` antes de `measure`. Los identificadores no se agregan a los argumentos de `measure` ni a `dataLayer` de Analytics.
+
+El navegador filtra el objeto `user` a esos dos campos y solo admite hashes hexadecimales de 64 caracteres. Los datos disponibles se incorporan al `init` inicial. Cuando un evento tiene información nueva, se llama de nuevo a `init` con el Pixel ID y el objeto `user` antes de medirlo.
+
+En checkout, el handler existente valida el formulario y la casilla de términos. Con consentimiento válido, calcula el hash del correo en memoria antes de enviar el único `checkout_started`. Se utiliza SHA-256 síncrono sobre UTF-8 para no interceptar el formulario ni esperar una promesa, una petición adicional o la respuesta de un servicio externo. Se prueba el resultado contra `node:crypto`, incluyendo Unicode y mensajes de varios bloques. Un fallo de hashing no bloquea el pago ni envía el correo sin hash.
+
+La aceptación de términos no equivale a consentimiento de medición: se siguen comprobando por separado. El handler no añade eventos, no cambia el ID de checkout y no retrasa la navegación con `preventDefault`, temporizadores o peticiones extra. Tampoco cambia la configuración de Analytics.
+
+### Compra y CAPI
+
+El adaptador añade a `events[].user` los campos `emails_sha256` y, cuando existe una cuenta, `external_ids_sha256`, ambos como arreglos de un elemento. Conserva `obref` exactamente como se recibió.
+
+Antes de buscar una cuenta o construir el evento, se comprueba el consentimiento vigente del visitante asociado al snapshot de checkout. Si la búsqueda opcional del cliente falla, la compra continúa con el hash de correo disponible; solo se registra un mensaje genérico. El aviso de fallo del correo de confirmación también se cambió para que no incluya el destinatario ni el texto de una excepción potencialmente sensible.
+
+El evento enriquecido se persiste antes de que lo tome el worker. La versión de navegador obtiene los hashes de ese mismo payload persistido, de modo que ambos canales comparten información antes de que OpenAI conserve el primero recibido. Si la cuenta se crea después, no se modifica ni reenvía la compra para añadirle un ID que no existía al confirmarla.
+
+Se mantienen Pixel ID, nombres, IDs de evento, timestamps, leases, política de reintentos y estados de la cola. Los payloads previamente persistidos no se enriquecen retroactivamente; no se reabren eventos enviados ni se hace backfill de ventas históricas.
+
+### Consentimiento, pruebas y validación de cobertura
+
+Con consentimiento denegado, GPC o DNT, Flask omite los hashes del objeto de configuración y elimina la identidad de eventos pendientes destinados a renderizarse. El navegador vuelve a comprobar las señales antes de identificar o medir. CAPI conserva la comprobación de consentimiento al despachar y no se envían conversiones revocadas. No se envían contraseñas, tokens, tarjetas, correos sin hash ni IDs internos sin hash mediante OpenAI.
+
+Pruebas nuevas: normalización, sensibilidad a mayúsculas del ID externo, UTF-8, ausencia de identificadores inventados y datos personales en payloads, preferencia del correo de Stripe, identidad idéntica en ambos canales, identificación posterior al registro, consentimiento denegado/GPC/DNT, revocación del contexto, fallo de búsqueda sin bloqueo de compra, payloads de reintento inmutables, cinco eventos vigentes y ausencia de interceptación del pago.
+
+Para validar después de un despliegue autorizado:
+
+1. Mantener el mismo Pixel ID y las variables de CAPI existentes; esta mejora no requiere credenciales nuevas.
+2. Con consentimiento válido, revisar la configuración de una página autenticada y las llamadas `init`: deben contener hashes de 64 caracteres, nunca correo o ID en claro. No publicar capturas con datos de cuenta ni exportar sesiones completas.
+3. En Ads Manager, usar Flujo de eventos para inspeccionar un nuevo `checkout_started`. Debe mostrar correo SHA-256 cuando se introdujo un correo válido. Una visita anónima puede seguir sin identificadores.
+4. En la siguiente compra legítima, inspeccionar `order_created` en `server_to_server` y, si hay retorno, en `pixel_sdk`. Comprobar que comparten ID y correo hasheado. Si el cliente aún no tiene cuenta, la ausencia de ID externo es esperable.
+5. Tras un registro legítimo nuevo, comprobar `registration_completed` con correo SHA-256 e ID externo SHA-256. Intentar registrarse, rechazar un formulario o iniciar sesión no genera eventos adicionales.
+6. Confirmar que rechazar medición, GPC o DNT evita enviar los identificadores y eventos. Los tests locales cubren también estos casos sin cargos ni llamadas externas reales.
+7. Comparar la cobertura de correo y de ID externo para eventos nuevos, separada por tipo y canal. Las visitas anónimas reducen el porcentaje agregado; no se espera una cobertura del 100% ni que cambien los eventos pasados. La desaparición de la advertencia y los porcentajes dependen del procesamiento de Ads Manager y de los datos realmente recibidos.
+
+No se ha desplegado esta mejora ni verificado todavía su recepción o un aumento de cobertura en Ads Manager. Las pruebas usan MongoDB y SDK simulados; la validación en producción sigue siendo necesaria.
+
+Especificaciones utilizadas: [user en Measurement Pixel](https://developers.openai.com/ads/measurement-pixel#send-user-data) y [user en Conversions API](https://developers.openai.com/ads/conversions-api#send-user-data).

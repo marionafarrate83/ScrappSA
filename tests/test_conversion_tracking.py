@@ -32,7 +32,8 @@ class TrackingTests(unittest.TestCase):
         self.contexts.update_one({'_id': 'ctx'}, {'$set': {'consent': True,
             'obref': 'browser-ref', 'attribution': {'first_touch': {'utm_source': 'first'},
             'last_touch': {'oppref': 'original-click', 'gclid': 'not-for-openai'}}}}, upsert=True)
-        for key, value in [('purchases_col', self.purchases), ('tracking_contexts_col', self.contexts)]:
+        for key, value in [('purchases_col', self.purchases), ('tracking_contexts_col', self.contexts),
+                           ('users_col', Mock(find_one=Mock(return_value=None)))]:
             p = patch.object(application, key, value); p.start(); self.addCleanup(p.stop)
         application.app.config.update(TESTING=True, SECRET_KEY='tracking-tests')
         self.client = application.app.test_client()
@@ -73,7 +74,8 @@ class TrackingTests(unittest.TestCase):
         event = purchase['conversion']['event']
         self.assertEqual(event['data'], {'type': 'contents', 'amount': 52000, 'currency': 'MXN'})
         self.assertEqual(event['oppref'], 'original-click')
-        self.assertEqual(event['user'], {'obref': 'browser-ref'})
+        self.assertEqual(event['user']['obref'], 'browser-ref')
+        self.assertEqual(event['user']['emails_sha256'], [tracking.browser_user('private@example.com')['email_sha256']])
         self.assertNotIn('gclid', json.dumps(event))
         self.assertNotIn('private@example.com', json.dumps(event))
         self.assertEqual(tracking.browser_order(purchase)['id'], event['id'])
@@ -231,6 +233,9 @@ class TrackingTests(unittest.TestCase):
             self.assertEqual(result.status_code, 302)
             cfg = config(self.client.get('/app'))
             self.assertEqual([e['name'] for e in cfg['events']], ['registration_completed'])
+            self.assertEqual(cfg['user'], tracking.browser_user('ana@example.com', 'new-user'))
+            self.assertEqual(cfg['events'][0]['user'], cfg['user'])
+            self.assertEqual(cfg['events'][0]['id'], tracking.event_id('registration', self.stripe['id']))
             self.assertIsNone(config(self.client.get('/app')))
 
     def test_success_reload_reuses_order_and_does_not_call_api(self):
@@ -265,3 +270,94 @@ class TrackingTests(unittest.TestCase):
         self.assertEqual(results, [200, 302])
         self.assertEqual(len(self.purchases.docs), 1)
         self.assertEqual(self.purchases.docs[0]['conversion']['attempts'], 0)
+
+    def test_identity_hashing_normalizes_email_and_preserves_external_id_case(self):
+        import hashlib
+        expected = hashlib.sha256('ana@example.com'.encode()).hexdigest()
+        self.assertEqual(tracking.browser_user('  ANA@Example.COM  ')['email_sha256'], expected)
+        identity = tracking.browser_user('josé@example.com', ' Customer-A ')
+        self.assertEqual(identity['external_id_sha256'], hashlib.sha256(b'Customer-A').hexdigest())
+        self.assertNotEqual(identity['external_id_sha256'], tracking.browser_user(customer_id='customer-a')['external_id_sha256'])
+        self.assertEqual(identity['email_sha256'], hashlib.sha256('josé@example.com'.encode('utf-8')).hexdigest())
+        for invalid in (None, '', 'invalid', 'a b@example.com', 'a' * 255 + '@example.com'):
+            self.assertNotIn('email_sha256', tracking.browser_user(invalid))
+        self.assertEqual(tracking.browser_user(customer_id='   '), {})
+
+    def test_stripe_validated_details_take_precedence_and_match_both_channels(self):
+        self.stripe['customer_details'] = {'email': '  ANA@Example.COM '}
+        application.users_col.find_one.return_value = {'_id': 'Customer-A'}
+        purchase = self.confirm()
+        expected = tracking.browser_user('ana@example.com', 'Customer-A')
+        application.users_col.find_one.assert_called_once_with({'username': 'ana@example.com'}, {'_id': 1})
+        user = purchase['conversion']['event']['user']
+        self.assertEqual(user['emails_sha256'], [expected['email_sha256']])
+        self.assertEqual(user['external_ids_sha256'], [expected['external_id_sha256']])
+        self.assertEqual(user['obref'], 'browser-ref')
+        self.assertEqual(tracking.browser_order(purchase, self.contexts)['user'], expected)
+        serialized = json.dumps(purchase['conversion']['event'])
+        for raw in ('ANA@Example.COM', 'ana@example.com', 'Customer-A', 'private@example.com'):
+            self.assertNotIn(raw, serialized)
+        application.users_col.insert_one.assert_not_called()
+
+    def test_new_customer_has_email_hash_without_fabricated_external_id(self):
+        purchase = self.confirm()
+        user = purchase['conversion']['event']['user']
+        self.assertIn('emails_sha256', user)
+        self.assertNotIn('external_ids_sha256', user)
+        self.assertNotIn('external_id_sha256', tracking.browser_order(purchase)['user'])
+        application.users_col.insert_one.assert_not_called()
+
+    def test_identity_is_snapshotted_and_retry_does_not_enrich_or_replay_history(self):
+        self.confirm()
+        original = copy.deepcopy(self.purchases.docs[0]['conversion'])
+        application.users_col.find_one.return_value = {'_id': 'Customer-Created-Later'}
+        self.confirm()
+        self.assertEqual(original, self.purchases.docs[0]['conversion'])
+        post = Mock(return_value=SimpleNamespace(status_code=200))
+        tracking.dispatch_one(self.purchases, self.contexts, post=post)
+        self.assertEqual(post.call_args.kwargs['json']['events'][0], original['event'])
+        self.assertNotIn('external_ids_sha256', post.call_args.kwargs['json']['events'][0]['user'])
+        self.assertFalse(tracking.dispatch_one(self.purchases, self.contexts, post=post))
+        self.assertEqual(post.call_count, 1)
+
+    def test_config_only_contains_hashes_and_omits_them_without_consent(self):
+        with self.client.session_transaction() as session:
+            session['user_id'] = 'Customer-A'
+            session['username'] = 'ANA@example.com'
+        cfg = config(self.client.get('/checkout'))
+        self.assertEqual(cfg['user'], tracking.browser_user('ana@example.com', 'Customer-A'))
+        for raw in ('ANA@example.com', 'Customer-A'):
+            self.assertNotIn(raw, json.dumps(cfg))
+        for headers in ({'Sec-GPC': '1'}, {'DNT': '1'}):
+            self.assertEqual(config(self.client.get('/checkout', headers=headers))['user'], {})
+        self.client.set_cookie('scrapsa_measurement_consent', 'denied')
+        self.assertEqual(config(self.client.get('/checkout'))['user'], {})
+
+    def test_denied_consent_skips_identity_lookup_and_purchase_identifiers(self):
+        self.contexts.update_one({'_id': 'ctx'}, {'$set': {'consent': False}})
+        purchase = self.confirm()
+        application.users_col.find_one.assert_not_called()
+        self.assertNotIn('conversion', purchase)
+        with self.client.session_transaction() as session:
+            session['tracking_events'] = [{'name': 'registration_completed', 'data': {'type': 'customer_action'},
+                'user': tracking.browser_user('ana@example.com', 'Customer-A')}]
+            session['user_id'] = 'Customer-A'
+        self.client.set_cookie('scrapsa_measurement_consent', 'denied')
+        cfg = config(self.client.get('/app'))
+        self.assertEqual(cfg['user'], {})
+        self.assertNotIn('user', cfg['events'][0])
+
+    def test_identity_lookup_failure_does_not_block_purchase_and_logs_no_pii(self):
+        application.users_col.find_one.side_effect = RuntimeError('private@example.com Customer-A')
+        with self.assertLogs(application.app.logger, level='WARNING') as captured:
+            purchase = self.confirm()
+        self.assertEqual(purchase['status'], 'paid')
+        self.assertIn('emails_sha256', purchase['conversion']['event']['user'])
+        self.assertNotIn('private@example.com', str(captured.output))
+        self.assertNotIn('Customer-A', str(captured.output))
+
+    def test_revoked_visitor_consent_prevents_enrichment_from_checkout_snapshot(self):
+        self.contexts.update_one({'_id': 'ctx'}, {'$set': {'consent_context_id': 'visitor'}})
+        self.contexts.update_one({'_id': 'visitor'}, {'$set': {'consent': False}}, upsert=True)
+        self.assertNotIn('conversion', self.confirm())
+        application.users_col.find_one.assert_not_called()

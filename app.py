@@ -151,13 +151,26 @@ def tracking_consent():
 def conversion_context():
     commercial = request.endpoint in ('landing', 'checkout', 'register')
     events = session.pop('tracking_events', []) if request.endpoint in ('register', 'index') else []
+    consent = tracking.measurement_allowed(request.cookies, request.headers)
+    user = {}
+    if consent:
+        if session.get('user_id'):
+            user = tracking.browser_user(session.get('username'), session['user_id'])
+        elif (session.get('purchase_verified') or {}).get('verified'):
+            user = tracking.browser_user(session['purchase_verified'].get('email'))
+        for event in events:
+            if event.get('user'):
+                user = event['user']
+                break
+    else:
+        events = [{key: value for key, value in event.items() if key != 'user'} for event in events]
     if commercial and request.method == 'GET':
         events.insert(0, {'name': 'page_viewed', 'data': {'type': 'contents'}})
         if request.endpoint == 'landing':
             events.append({'name': 'contents_viewed', 'data': {'type': 'contents'}, 'offer': True})
-    return {'analytics_consent': tracking.measurement_allowed(request.cookies, request.headers), 'tracking_config': {
+    return {'analytics_consent': consent, 'tracking_config': {
         'pixelId': tracking.pixel_id(), 'debug': tracking.enabled('OPENAI_ADS_DEBUG'),
-        'consent': tracking.measurement_allowed(request.cookies, request.headers),
+        'consent': consent, 'user': user,
         'events': events, 'active': commercial or bool(events),
     }}
 
@@ -168,10 +181,25 @@ def process_paid_checkout(stripe_data):
     if metadata.get('tracking_context_id'):
         try:
             context = tracking_contexts_col.find_one({'_id': metadata['tracking_context_id']}) or {}
+            if context.get('consent_context_id'):
+                current = tracking_contexts_col.find_one({'_id': context['consent_context_id']}) or {}
+                context['consent'] = context.get('consent') is True and current.get('consent') is True
         except Exception:
+            context = {}
             app.logger.warning('Purchase attribution unavailable')
+    customer_id = None
+    email = tracking.stripe_email(stripe_data)
+    if (email and context.get('consent') is True and stripe_data.get('payment_status') == 'paid'
+            and stripe_data.get('livemode') is True and metadata.get('tracking_version') == '1'):
+        try:
+            customer = users_col.find_one({'username': email}, {'_id': 1})
+            if customer:
+                customer_id = customer['_id']
+        except Exception:
+            app.logger.warning('Purchase identity lookup unavailable')
     return tracking.confirm_purchase(purchases_col, stripe_data, context,
-                                    (os.getenv('APP_BASE_URL') or 'https://scrapsa.app').rstrip('/') + '/checkout/success')
+                                    (os.getenv('APP_BASE_URL') or 'https://scrapsa.app').rstrip('/') + '/checkout/success',
+                                    customer_id=customer_id)
 
 
 def conversion_worker():
@@ -556,6 +584,7 @@ def register():
                 if purchase.get('livemode') is True:
                     session['tracking_events'] = [{'name': 'registration_completed',
                         'data': {'type': 'customer_action'},
+                        'user': tracking.browser_user(email, inserted.inserted_id) if tracking.measurement_allowed(request.cookies, request.headers) else {},
                         'id': tracking.event_id('registration', purchase.get('stripe_session_id', ''))}]
                 log_audit('register')
                 return redirect(url_for('index'))
@@ -1455,8 +1484,8 @@ def send_purchase_confirmation(email: str, name: str, plan: str, register_url: s
         )
         response.raise_for_status()
         return True
-    except Exception as exc:
-        app.logger.warning('Purchase confirmation email failed for %s: %s', email, exc)
+    except Exception:
+        app.logger.warning('Purchase confirmation email failed')
         return False
 
 
