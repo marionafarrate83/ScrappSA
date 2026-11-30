@@ -2,13 +2,19 @@
 <script>
   window.dataLayer = window.dataLayer || [];
   window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
-  if (!window.scrapsaGtmInitialized) {
-    window.scrapsaGtmInitialized = true;
+  if (!window.scrapsaAnalyticsInitialized) {
+    window.scrapsaAnalyticsInitialized = true;
     window.gtag('js', new Date());
-    window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
+    var analyticsPage = new URL(window.location.href);
+    ['purchase', 'session_id', 'token', 'email'].forEach(function (key) {
+      analyticsPage.searchParams.delete(key);
+    });
+    window.gtag('config', 'G-Z0XBQQ7Y77', {
+      page_location: analyticsPage.href
+    });
     var analyticsScript = document.createElement('script');
     analyticsScript.async = true;
-    analyticsScript.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NKN6RJZF';
+    analyticsScript.src = 'https://www.googletagmanager.com/gtag/js?id=G-Z0XBQQ7Y77';
     document.head.appendChild(analyticsScript);
   }
 </script>
