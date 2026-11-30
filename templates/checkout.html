@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pago único · {{ standard_offer.name }} | ScrapSA.app</title>
   {% include 'partials/brand_head.html' %}
+  {% if stripe_configured and request.method == 'GET' %}
+  <script>
+    oaiq("measure", "checkout_started", { type: "contents" });
+  </script>
+  {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='brand/auth.css') }}">
 </head>
 <body>

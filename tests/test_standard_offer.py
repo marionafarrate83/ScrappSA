@@ -89,6 +89,19 @@ class StandardOfferTests(unittest.TestCase):
         self.assertEqual(response.status_code,302)
         self.assertTrue(response.location.endswith('/checkout'))
 
+    def test_enrollment_event_requires_paid_purchase_and_is_not_repeated(self):
+        with self.client.session_transaction() as session:
+            session['purchase_verified'] = {'verified': True, 'stripe_session_id': 'paid-session'}
+        with patch.object(application, 'purchases_col', Mock(find_one=Mock(return_value={'status': 'paid'}))):
+            first = self.client.get('/register').get_data(as_text=True)
+            second = self.client.get('/register').get_data(as_text=True)
+        self.assertIn('"subscription_created"', first)
+        self.assertNotIn('"subscription_created"', second)
+        with patch.object(application, 'purchases_col', Mock(find_one=Mock(return_value=None))):
+            response = self.client.get('/register')
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('"subscription_created"', response.get_data(as_text=True))
+
     def test_confirmation_email_matches_offer_and_escapes_customer_data(self):
         with patch.dict(os.environ,{'RESEND_API_KEY':'mock-only'}), patch.object(application.requests,'post') as post:
             self.assertTrue(application.send_purchase_confirmation('ana@example.com','<b>Ana</b>','estandar','https://example.com/register'))

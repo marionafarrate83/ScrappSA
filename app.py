@@ -376,6 +376,7 @@ def login():
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     purchase = session.get('purchase_verified')
+    enrollment_event = False
 
     token = (request.args.get('purchase') or '').strip()
     if token:
@@ -408,6 +409,9 @@ def register():
         if not paid_purchase:
             session.pop('purchase_verified', None)
             return redirect(url_for('landing'))
+        if request.method == 'GET' and session.get('enrollment_event_session') != stripe_session_id:
+            enrollment_event = True
+            session['enrollment_event_session'] = stripe_session_id
 
     error = None
     if request.method == 'POST':
@@ -454,6 +458,7 @@ def register():
         plan=purchase.get('plan', 'estandar'),
         name=purchase.get('name', ''),
         email=purchase.get('email', ''),
+        enrollment_event=enrollment_event,
     )
 
 

@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Crear cuenta | ScrapSA.app</title>
   {% include 'partials/brand_head.html' %}
+  {% if enrollment_event %}
+  <script>
+    oaiq("measure", "subscription_created", { type: "plan_enrollment" });
+  </script>
+  {% endif %}
   <script src="{{ url_for('static', filename='brand/password.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='brand/auth.css') }}">
 </head>
