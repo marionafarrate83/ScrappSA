@@ -1,0 +1,156 @@
+"""Business conversion outbox and OpenAI adapter; no network calls in checkout."""
+import calendar
+import hashlib
+import os
+import time
+import uuid
+from datetime import datetime, timedelta
+
+import requests
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
+
+PIXEL_DEFAULT = 'L9b1vvZNy7nsAuLZUQDTna'
+MAX_EVENT_AGE_MS = 7 * 86400000 - 600000
+
+
+def enabled(name, default=False):
+    return os.getenv(name, str(default)).lower() == 'true'
+
+
+def pixel_id():
+    return os.getenv('OPENAI_ADS_PIXEL_ID', PIXEL_DEFAULT)
+
+
+def event_id(kind, identifier):
+    return 'scrapsa_' + kind + '_' + hashlib.sha256(str(identifier).encode()).hexdigest()
+
+
+def measurement_allowed(cookies, headers):
+    if headers.get('Sec-GPC') == '1' or headers.get('DNT') == '1':
+        return False
+    preference = cookies.get('scrapsa_measurement_consent')
+    if preference == 'denied':
+        return False
+    return preference == 'granted' or not enabled('OPENAI_ADS_CONSENT_REQUIRED')
+
+
+def openai_order_event(business_event, context, source_url):
+    """OpenAI adapter; business-event fields are independent of this API schema."""
+    event = {'id': business_event['id'], 'type': 'order_created',
+             'timestamp_ms': business_event['occurred_at_ms'],
+             'action_source': 'web', 'source_url': source_url,
+             'data': {'type': 'contents', 'amount': business_event['amount'],
+                      'currency': business_event['currency']}}
+    last = context.get('attribution', {}).get('last_touch', {})
+    if last.get('oppref'):
+        event['oppref'] = last['oppref']
+    if context.get('obref'):
+        event['user'] = {'obref': context['obref']}
+    return event
+
+
+def confirm_purchase(collection, stripe_data, context, source_url):
+    """Atomic, idempotent purchase + embedded outbox. Legacy purchases stay untracked."""
+    if stripe_data.get('payment_status') != 'paid':
+        return None
+    collection.create_index('stripe_session_id', unique=True,
+                            partialFilterExpression={'stripe_session_id': {'$type': 'string'}})
+    sid = stripe_data['id']
+    metadata = stripe_data.get('metadata') or {}
+    now = datetime.utcnow()
+    details = stripe_data.get('customer_details') or {}
+    data = {'stripe_session_id': sid, 'stripe_payment_intent': stripe_data.get('payment_intent'),
+            'email': (metadata.get('email') or details.get('email') or '').strip().lower(),
+            'name': metadata.get('name', ''), 'plan': metadata.get('plan', 'estandar'),
+            'status': 'paid', 'created_at': now, 'confirmed_at': now,
+            'amount_paid': stripe_data.get('amount_total'),
+            'currency': str(stripe_data.get('currency') or '').upper(),
+            'livemode': stripe_data.get('livemode') is True,
+            'attribution': context.get('attribution', {}),
+            'measurement_consent': context.get('consent') is True}
+    amount = data['amount_paid']
+    eligible = (metadata.get('tracking_version') == '1' and data['livemode']
+                and data['measurement_consent'] and type(amount) is int and amount > 0
+                and len(data['currency']) == 3)
+    if eligible:
+        eid = event_id('order', sid)
+        data['business_event'] = {'id': eid, 'name': 'purchase_paid',
+                                  'occurred_at_ms': int(time.time() * 1000),
+                                  'amount': amount, 'currency': data['currency']}
+        event = openai_order_event(data['business_event'], context, source_url)
+        data['conversion'] = {'event_id': eid, 'pixel_id': pixel_id(), 'event': event,
+                              'context_id': context.get('consent_context_id', context.get('_id')), 'status': 'pending',
+                              'attempts': 0, 'next_attempt_at': now}
+    try:
+        collection.update_one({'stripe_session_id': sid}, {'$setOnInsert': data}, upsert=True)
+    except DuplicateKeyError:
+        pass  # A concurrent confirmation inserted the same session.
+    collection.update_one({'stripe_session_id': sid}, {'$set': {'status': 'paid', 'updated_at': now}})
+    return collection.find_one({'stripe_session_id': sid})
+
+
+def browser_order(purchase, contexts=None):
+    conversion = (purchase or {}).get('conversion')
+    if not conversion or conversion['status'] in ('suppressed', 'expired'):
+        return None
+    if conversion['event']['timestamp_ms'] < int(time.time() * 1000) - MAX_EVENT_AGE_MS:
+        return None
+    if contexts is not None:
+        try:
+            context = contexts.find_one({'_id': conversion.get('context_id')})
+        except Exception:
+            return None
+        if not context or context.get('consent') is not True:
+            return None
+    return {'name': 'order_created', 'data': conversion['event']['data'],
+            'id': conversion['event_id'], 'pixelId': conversion['pixel_id']}
+
+
+def dispatch_one(collection, contexts, post=None, now=None):
+    """Lease one due event across workers. Never log payloads or credentials."""
+    if not enabled('OPENAI_ADS_CAPI_ENABLED') or not os.getenv('OPENAI_ADS_CONVERSIONS_API_KEY'):
+        return False
+    now = now or datetime.utcnow()
+    post = post or requests.post
+    # A process may die on its final lease. Close that lease once it expires.
+    collection.find_one_and_update(
+        {'conversion.status': 'sending', 'conversion.attempts': {'$gte': 8},
+         'conversion.next_attempt_at': {'$lte': now}},
+        {'$set': {'conversion.status': 'failed'}})
+    lease = uuid.uuid4().hex
+    purchase = collection.find_one_and_update(
+        {'conversion.status': {'$in': ['pending', 'sending']},
+         'conversion.next_attempt_at': {'$lte': now}, 'conversion.attempts': {'$lt': 8}},
+        {'$set': {'conversion.status': 'sending', 'conversion.lease': lease,
+                  'conversion.last_attempt_at': now,
+                  'conversion.next_attempt_at': now + timedelta(minutes=2)},
+         '$inc': {'conversion.attempts': 1}}, return_document=ReturnDocument.AFTER)
+    if not purchase:
+        return False
+    conversion = purchase['conversion']
+    match = {'_id': purchase['_id'], 'conversion.lease': lease}
+    context = contexts.find_one({'_id': conversion.get('context_id')})
+    if not context or context.get('consent') is not True:
+        collection.update_one(match, {'$set': {'conversion.status': 'suppressed'}})
+        return True
+    if conversion['event']['timestamp_ms'] < calendar.timegm(now.utctimetuple()) * 1000 - MAX_EVENT_AGE_MS:
+        collection.update_one(match, {'$set': {'conversion.status': 'expired'}})
+        return True
+    try:
+        response = post('https://bzr.openai.com/v1/events',
+                        params={'pid': conversion['pixel_id']},
+                        headers={'Authorization': 'Bearer ' + os.environ['OPENAI_ADS_CONVERSIONS_API_KEY']},
+                        json={'events': [conversion['event']], 'validate_only': False}, timeout=(3, 8))
+        status = response.status_code
+    except requests.RequestException:
+        status = 0
+    if 200 <= status < 300:
+        fields = {'conversion.status': 'sent', 'conversion.sent_at': now}
+    else:
+        retry = status in (0, 408, 429) or status >= 500
+        fields = {'conversion.status': 'pending' if retry and conversion['attempts'] < 8 else 'failed',
+                  'conversion.last_http_status': status,
+                  'conversion.next_attempt_at': now + timedelta(seconds=min(3600, 30 * 2 ** conversion['attempts']))}
+    collection.update_one(match, {'$set': fields})
+    return True

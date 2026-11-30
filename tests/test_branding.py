@@ -1,7 +1,7 @@
 """Identidad de marca, versiones de campaña y conservación de UTM."""
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 # Import without starting MongoDB index creation.
@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class BrandingTests(unittest.TestCase):
     def setUp(self):
+        contexts = patch.object(application, 'tracking_contexts_col', Mock())
+        contexts.start()
+        self.addCleanup(contexts.stop)
         application.app.config.update(TESTING=True, SECRET_KEY='brand-test-only')
         self.client = application.app.test_client()
 

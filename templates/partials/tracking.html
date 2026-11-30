@@ -1,0 +1,4 @@
+{% if tracking_config.active and tracking_config.pixelId %}
+<script type="application/json" id="scrapsa-tracking-config">{{ tracking_config|tojson }}</script>
+<script src="{{ url_for('static', filename='js/tracking.js') }}" defer></script>
+{% endif %}

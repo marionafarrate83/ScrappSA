@@ -11,6 +11,9 @@ with patch('threading.Thread.start'):
 
 class StandardOfferTests(unittest.TestCase):
     def setUp(self):
+        contexts = patch.object(application, 'tracking_contexts_col', Mock())
+        contexts.start()
+        self.addCleanup(contexts.stop)
         self.app = application.app
         self.app.config.update(TESTING=True, SECRET_KEY='offer-test-only')
         self.client = self.app.test_client()
@@ -89,18 +92,13 @@ class StandardOfferTests(unittest.TestCase):
         self.assertEqual(response.status_code,302)
         self.assertTrue(response.location.endswith('/checkout'))
 
-    def test_enrollment_event_requires_paid_purchase_and_is_not_repeated(self):
+    def test_registration_form_does_not_send_subscription_or_registration(self):
         with self.client.session_transaction() as session:
             session['purchase_verified'] = {'verified': True, 'stripe_session_id': 'paid-session'}
         with patch.object(application, 'purchases_col', Mock(find_one=Mock(return_value={'status': 'paid'}))):
-            first = self.client.get('/register').get_data(as_text=True)
-            second = self.client.get('/register').get_data(as_text=True)
-        self.assertIn('"subscription_created"', first)
-        self.assertNotIn('"subscription_created"', second)
-        with patch.object(application, 'purchases_col', Mock(find_one=Mock(return_value=None))):
-            response = self.client.get('/register')
-        self.assertEqual(response.status_code, 302)
-        self.assertNotIn('"subscription_created"', response.get_data(as_text=True))
+            html = self.client.get('/register').get_data(as_text=True)
+        self.assertNotIn('subscription_created', html)
+        self.assertNotIn('registration_completed', html)
 
     def test_confirmation_email_matches_offer_and_escapes_customer_data(self):
         with patch.dict(os.environ,{'RESEND_API_KEY':'mock-only'}), patch.object(application.requests,'post') as post:

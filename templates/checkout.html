@@ -5,11 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Pago único · {{ standard_offer.name }} | ScrapSA.app</title>
   {% include 'partials/brand_head.html' %}
-  {% if stripe_configured and request.method == 'GET' %}
-  <script>
-    oaiq("measure", "checkout_started", { type: "contents" });
-  </script>
-  {% endif %}
+  {% include 'partials/tracking.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='brand/auth.css') }}">
 </head>
 <body>
@@ -18,7 +14,7 @@
     <div class="checkout-head"><p class="eyebrow">{{ standard_offer.availability }}</p><h1>Un pago único.</h1><p>{{ standard_offer.name }} · Sin mensualidades.</p></div>
     {% if not stripe_configured %}<div class="notice" role="status">El pago en línea no está disponible en este momento. Intenta más tarde; no se realizará ningún cargo desde este formulario.</div>{% endif %}
     {% if error %}<div class="notice" role="alert">{{ error }}</div>{% endif %}
-    <form method="POST" action="/checkout{{ utm_suffix }}"><input type="hidden" name="plan" value="estandar">
+    <form data-track-checkout method="POST" action="/checkout{{ utm_suffix }}"><input type="hidden" name="plan" value="estandar">
       <div class="grid"><div>
         <section class="card card-body">
           <h2>Tu paquete</h2><div class="offer"><strong>{{ standard_offer.name }}</strong><p class="offer-price">{{ standard_offer.price }} · {{ standard_offer.access }}</p><p>Directorio de empresas, filtros, listas y seguimiento, Google Maps, actividad económica y exportaciones CSV / JSON.</p><p>La oferta termina; tu acceso no vence al terminar la promoción.</p></div>

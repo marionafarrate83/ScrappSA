@@ -31,6 +31,7 @@ import maps_scraper as ms
 import economic_activity as ea
 from business_directory import create_blueprint
 from landing_offers import landing_offer, utm_suffix
+from services import conversion_tracking as tracking
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'cambia-esto-en-produccion')
@@ -64,6 +65,7 @@ users_col = LazyCollection('users')
 audit_col = LazyCollection('audit_logs')
 saved_searches_col = LazyCollection('saved_searches')
 purchases_col = LazyCollection('purchases')
+tracking_contexts_col = LazyCollection('tracking_contexts')
 
 stripe.api_key = os.environ.get('STRIPE_SECRET_KEY') or os.environ.get('STRIPE_API_KEY') or ''
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET', '')
@@ -84,7 +86,109 @@ def standard_offer_context():
     }}
 
 
+ATTRIBUTION_KEYS = ('utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',
+                    'oppref', 'gclid', 'fbclid', 'msclkid')
+
+
+@app.before_request
+def capture_attribution():
+    if request.endpoint not in ('landing', 'checkout', 'register', 'tracking_consent'):
+        return
+    allowed = tracking.measurement_allowed(request.cookies, request.headers)
+    if not allowed:
+        session.pop('ads_attribution', None)
+        context_id = session.get('tracking_context_id')
+        if context_id:
+            try:
+                tracking_contexts_col.update_one({'_id': context_id}, {'$set': {'consent': False}})
+            except Exception:
+                app.logger.warning('Consent persistence unavailable')
+        return
+    touch = {key: request.args[key] for key in ATTRIBUTION_KEYS
+             if request.args.get(key) and len(request.args[key]) <= 1000}
+    if not touch.get('oppref') and request.cookies.get('__oppref'):
+        touch['oppref'] = request.cookies['__oppref']
+    if touch:
+        touch['captured_at'] = datetime.utcnow().isoformat()
+        context_id = session.get('tracking_context_id') or uuid.uuid4().hex
+        session['tracking_context_id'] = context_id
+        try:
+            tracking_contexts_col.update_one({'_id': context_id}, {
+                '$setOnInsert': {'attribution.first_touch': touch},
+                '$set': {**{'attribution.last_touch.' + key: value for key, value in touch.items()},
+                         'consent': True},
+            }, upsert=True)
+            tracking_contexts_col.update_one(
+                {'_id': context_id, 'attribution.first_touch': {'$exists': False}},
+                {'$set': {'attribution.first_touch': touch}})
+        except Exception:
+            app.logger.warning('Attribution persistence unavailable')
+
+
+@app.post('/tracking/consent')
+def tracking_consent():
+    # Same-origin only; existing consent managers can call this without UI changes.
+    expected_origin = (os.getenv('APP_BASE_URL') or request.host_url).rstrip('/')
+    if request.headers.get('Origin') != expected_origin:
+        return jsonify({'error': 'Invalid origin'}), 403
+    granted = ((request.get_json(silent=True) or {}).get('granted') is True
+               and request.headers.get('Sec-GPC') != '1' and request.headers.get('DNT') != '1')
+    context_id = session.get('tracking_context_id')
+    if context_id:
+        tracking_contexts_col.update_one({'_id': context_id}, {'$set': {'consent': granted}})
+    if not granted:
+        session.pop('ads_attribution', None)
+        session.pop('tracking_events', None)
+    response = jsonify({'granted': granted})
+    response.set_cookie('scrapsa_measurement_consent', 'granted' if granted else 'denied',
+                        max_age=31536000, secure=expected_origin.startswith('https://'), samesite='Lax')
+    return response
+
+
+@app.context_processor
+def conversion_context():
+    commercial = request.endpoint in ('landing', 'checkout', 'register')
+    events = session.pop('tracking_events', []) if request.endpoint in ('register', 'index') else []
+    if commercial and request.method == 'GET':
+        events.insert(0, {'name': 'page_viewed', 'data': {'type': 'contents'}})
+        if request.endpoint == 'landing':
+            events.append({'name': 'contents_viewed', 'data': {'type': 'contents'}, 'offer': True})
+    return {'tracking_config': {
+        'pixelId': tracking.pixel_id(), 'debug': tracking.enabled('OPENAI_ADS_DEBUG'),
+        'consent': tracking.measurement_allowed(request.cookies, request.headers),
+        'events': events, 'active': commercial or bool(events),
+    }}
+
+
+def process_paid_checkout(stripe_data):
+    metadata = stripe_data.get('metadata') or {}
+    context = {}
+    if metadata.get('tracking_context_id'):
+        try:
+            context = tracking_contexts_col.find_one({'_id': metadata['tracking_context_id']}) or {}
+        except Exception:
+            app.logger.warning('Purchase attribution unavailable')
+    return tracking.confirm_purchase(purchases_col, stripe_data, context,
+                                    (os.getenv('APP_BASE_URL') or 'https://scrapsa.app').rstrip('/') + '/checkout/success')
+
+
+def conversion_worker():
+    # Each Gunicorn process may run a worker; MongoDB leases serialize delivery.
+    while True:
+        try:
+            tracking.dispatch_one(purchases_col, tracking_contexts_col)
+        except Exception:
+            app.logger.warning('Conversion outbox processing unavailable')
+        time.sleep(15)
+
+
 def ensure_indexes():
+    try:
+        purchases_col.create_index('stripe_session_id', unique=True,
+                                   partialFilterExpression={'stripe_session_id': {'$type': 'string'}})
+        purchases_col.create_index([('conversion.status', 1), ('conversion.next_attempt_at', 1)])
+    except Exception:
+        app.logger.warning('Purchase indexes unavailable; verify unique Stripe sessions before rollout')
     try:
         users_col.create_index('username', unique=True)
         audit_col.create_index([('timestamp', DESCENDING)])
@@ -97,6 +201,7 @@ def ensure_indexes():
 
 
 threading.Thread(target=ensure_indexes, daemon=True).start()
+threading.Thread(target=conversion_worker, daemon=True).start()
 
 # ── Jobs ─────────────────────────────────────────────────────
 jobs: dict = {}
@@ -376,7 +481,6 @@ def login():
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     purchase = session.get('purchase_verified')
-    enrollment_event = False
 
     token = (request.args.get('purchase') or '').strip()
     if token:
@@ -406,12 +510,11 @@ def register():
             'stripe_session_id': stripe_session_id,
             'status': 'paid',
         })
+        if paid_purchase:
+            purchase['livemode'] = paid_purchase.get('livemode') is True
         if not paid_purchase:
             session.pop('purchase_verified', None)
             return redirect(url_for('landing'))
-        if request.method == 'GET' and session.get('enrollment_event_session') != stripe_session_id:
-            enrollment_event = True
-            session['enrollment_event_session'] = stripe_session_id
 
     error = None
     if request.method == 'POST':
@@ -442,11 +545,16 @@ def register():
                     'plan': 'estandar',
                     'access_type': 'lifetime',
                     'purchase_verified': True,
+                    'registration_event_id': tracking.event_id('registration', purchase.get('stripe_session_id', '')),
                 })
                 session['user_id'] = str(inserted.inserted_id)
                 session['username'] = username
                 session['is_admin'] = False
                 session.pop('purchase_verified', None)
+                if purchase.get('livemode') is True:
+                    session['tracking_events'] = [{'name': 'registration_completed',
+                        'data': {'type': 'customer_action'},
+                        'id': tracking.event_id('registration', purchase.get('stripe_session_id', ''))}]
                 log_audit('register')
                 return redirect(url_for('index'))
             except Exception:
@@ -458,7 +566,6 @@ def register():
         plan=purchase.get('plan', 'estandar'),
         name=purchase.get('name', ''),
         email=purchase.get('email', ''),
-        enrollment_event=enrollment_event,
     )
 
 
@@ -1180,6 +1287,25 @@ def checkout():
         if stripe.api_key:
             try:
                 selected = STRIPE_PLANS[plan]
+                context_id = session.get('tracking_context_id') or uuid.uuid4().hex
+                session['tracking_context_id'] = context_id
+                checkout_context_id = uuid.uuid4().hex
+                try:
+                    tracking_contexts_col.update_one({'_id': context_id}, {'$set': {
+                        'consent': tracking.measurement_allowed(request.cookies, request.headers),
+                        'obref': request.cookies.get('__obref', '') if tracking.measurement_allowed(request.cookies, request.headers) else '',
+                    }}, upsert=True)
+                    visitor_context = tracking_contexts_col.find_one({'_id': context_id}) or {}
+                    tracking_contexts_col.update_one({'_id': checkout_context_id}, {'$setOnInsert': {
+                        'consent_context_id': context_id,
+                        'attribution': visitor_context.get('attribution', {}),
+                        'consent': tracking.measurement_allowed(request.cookies, request.headers),
+                        'obref': visitor_context.get('obref', ''),
+                        'created_at': datetime.utcnow(),
+                    }}, upsert=True)
+                except Exception:
+                    app.logger.warning('Checkout attribution persistence unavailable')
+                    checkout_context_id = ''
                 checkout_session = stripe.checkout.Session.create(
                     mode='payment',
                     customer_email=email,
@@ -1188,14 +1314,15 @@ def checkout():
                         'product_data': {'name': selected['name'], 'description': selected['description']},
                         'unit_amount': selected['amount'],
                     }, 'quantity': 1}],
-                    metadata={'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime'},
+                    metadata={'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime',
+                              'tracking_version': '1', 'tracking_context_id': checkout_context_id},
                     payment_intent_data={'metadata': {'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime'}},
                     success_url=url_for('checkout_success', _external=True) + '?session_id={CHECKOUT_SESSION_ID}',
                     cancel_url=url_for('checkout', _external=True) + '?plan=' + plan,
                 )
                 return redirect(checkout_session.url, code=303)
             except Exception:
-                app.logger.exception('No se pudo iniciar el pago con Stripe')
+                app.logger.warning('No se pudo iniciar el pago con Stripe')
                 return render_template('checkout.html', plan=plan, stripe_configured=True, error='No se pudo abrir el pago. Intenta de nuevo; tu acceso se activa cuando el pago se confirma.'), 502
 
         return render_template('checkout.html', plan=plan, stripe_configured=False,
@@ -1222,16 +1349,10 @@ def checkout_success():
         email = (metadata.get('email') or customer_details.get('email') or '').strip().lower()
         name = metadata.get('name', '')
 
-        purchases_col.update_one(
-            {'stripe_session_id': session_id},
-            {'$set': {
-                'stripe_session_id': session_id,
-                'stripe_payment_intent': session_data.get('payment_intent', ''),
-                'email': email, 'name': name, 'plan': plan,
-                'status': 'paid', 'updated_at': datetime.utcnow(),
-            }, '$setOnInsert': {'created_at': datetime.utcnow()}},
-            upsert=True,
-        )
+        paid_purchase = process_paid_checkout(session_data)
+        order = tracking.browser_order(paid_purchase, tracking_contexts_col)
+        if order:
+            session['tracking_events'] = [order]
         session['purchase_verified'] = {
             'plan': plan, 'name': name, 'email': email,
             'verified': True, 'stripe_session_id': session_id,
@@ -1240,7 +1361,6 @@ def checkout_success():
         existing_purchase = purchases_col.find_one({'stripe_session_id': session_id})
         if not existing_purchase or not existing_purchase.get('confirmation_email_sent'):
             base_url = os.environ.get('APP_BASE_URL', '').strip()
-            register_path = '/register?purchase=' + create_purchase_token(session_id)
             register_url = f"{base_url.rstrip('/')}/register?purchase={create_purchase_token(checkout_session['id'])}" if base_url else url_for('register', purchase=create_purchase_token(checkout_session['id']), _external=True)
             email_sent = send_purchase_confirmation(email, name, plan, register_url, amount_paid=session_data.get('amount_total'))
             purchases_col.update_one(
@@ -1252,8 +1372,8 @@ def checkout_success():
                 upsert=True,
             )
         return redirect(url_for('register'))
-    except Exception as exc:
-        app.logger.exception("Stripe checkout success failed: %s", exc)
+    except Exception:
+        app.logger.warning("Stripe checkout confirmation failed")
         return redirect(url_for('checkout'))
 
 
@@ -1269,23 +1389,8 @@ def stripe_webhook():
     except Exception:
         return jsonify({'error': 'Firma inválida'}), 400
 
-    if event['type'] == 'checkout.session.completed':
-        checkout_session = event['data']['object']
-        if checkout_session.get('payment_status') == 'paid':
-            metadata = checkout_session.get('metadata') or {}
-            customer_details = checkout_session.get('customer_details') or {}
-            purchases_col.update_one(
-                {'stripe_session_id': checkout_session['id']},
-                {'$set': {
-                    'stripe_session_id': checkout_session['id'],
-                    'stripe_payment_intent': checkout_session.get('payment_intent'),
-                    'email': (metadata.get('email') or customer_details.get('email') or '').strip().lower(),
-                    'name': metadata.get('name', ''),
-                    'plan': metadata.get('plan', 'estandar'),
-                    'status': 'paid', 'updated_at': datetime.utcnow(),
-                }, '$setOnInsert': {'created_at': datetime.utcnow()}},
-                upsert=True,
-            )
+    if event['type'] in ('checkout.session.completed', 'checkout.session.async_payment_succeeded'):
+        process_paid_checkout(dict(event['data']['object']))
 
     return jsonify({'received': True}), 200
 
