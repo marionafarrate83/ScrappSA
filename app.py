@@ -10,7 +10,7 @@ from html import escape as escape_html
 import re
 import time
 from datetime import datetime
-from urllib.parse import quote
+from urllib.parse import quote, parse_qs, urlsplit
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -168,7 +168,11 @@ def conversion_context():
         events.insert(0, {'name': 'page_viewed', 'data': {'type': 'contents'}})
         if request.endpoint == 'landing':
             events.append({'name': 'contents_viewed', 'data': {'type': 'contents'}, 'offer': True})
-    return {'analytics_consent': consent, 'tracking_config': {
+    # Meta automatically collects page/referrer URLs. Omit it on token-bearing views.
+    sensitive_keys = {'purchase', 'session_id', 'token', 'email'}
+    referrer_keys = parse_qs(urlsplit(request.referrer or '').query)
+    meta_enabled = consent and not sensitive_keys.intersection(set(request.args) | set(referrer_keys))
+    return {'analytics_consent': consent, 'meta_pixel_enabled': meta_enabled, 'tracking_config': {
         'pixelId': tracking.pixel_id(), 'debug': tracking.enabled('OPENAI_ADS_DEBUG'),
         'consent': consent, 'user': user,
         'events': events, 'active': commercial or bool(events),

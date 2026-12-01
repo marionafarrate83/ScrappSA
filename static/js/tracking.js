@@ -97,7 +97,11 @@
     measure,
     setConsent: async function (granted) {
       // Apply revocation immediately, even if the server is unreachable.
-      if (!granted) { consent = false; try { window.oaiq('consent', false); } catch (_) {} }
+      if (!granted) {
+        consent = false;
+        try { window.oaiq('consent', false); } catch (_) {}
+        try { if (window.fbq) window.fbq('consent', 'revoke'); } catch (_) {}
+      }
       try {
         const response = await fetch('/tracking/consent', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },

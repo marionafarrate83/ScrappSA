@@ -6,10 +6,12 @@
   <title>Iniciar sesión | ScrapSA.app</title>
   {% include 'partials/brand_head.html' %}
   {% include 'partials/analytics.html' %}
+  {% include 'partials/meta_pixel.html' %}
   <script src="{{ url_for('static', filename='brand/password.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='brand/auth.css') }}">
 </head>
 <body>
+  {% include 'partials/meta_pixel_noscript.html' %}
   <header class="topbar">{% include 'partials/logo.html' %}</header>
   <main class="auth-wrap">
     <section class="card auth-card" aria-labelledby="login-title">

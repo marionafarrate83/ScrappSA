@@ -1,0 +1,18 @@
+{% if meta_pixel_enabled %}
+<script>
+(function (w, d) {
+  if (w.scrapsaMetaPixelInitialized || navigator.globalPrivacyControl === true || navigator.doNotTrack === '1') return;
+  w.scrapsaMetaPixelInitialized = true;
+  !function(f,b,e,v,n,t,s)
+  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+  n.queue=[];t=b.createElement(e);t.async=!0;
+  t.src=v;s=b.getElementsByTagName(e)[0];
+  s.parentNode.insertBefore(t,s)}(w,d,'script',
+  'https://connect.facebook.net/en_US/fbevents.js');
+  w.fbq('init', '2588724044927269');
+  w.fbq('trackSingle', '2588724044927269', 'PageView');
+})(window, document);
+</script>
+{% endif %}

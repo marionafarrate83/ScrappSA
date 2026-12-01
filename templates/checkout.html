@@ -6,10 +6,12 @@
   <title>Pago único · {{ standard_offer.name }} | ScrapSA.app</title>
   {% include 'partials/brand_head.html' %}
   {% include 'partials/analytics.html' %}
+  {% include 'partials/meta_pixel.html' %}
   {% include 'partials/tracking.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='brand/auth.css') }}">
 </head>
 <body>
+  {% include 'partials/meta_pixel_noscript.html' %}
   <header class="topbar">{% include 'partials/logo.html' %}<span class="secure">{% if stripe_configured %}Pago único con Stripe{% else %}Compra de acceso{% endif %}</span></header>
   <main class="checkout">
     <div class="checkout-head"><p class="eyebrow">{{ standard_offer.availability }}</p><h1>Un pago único.</h1><p>{{ standard_offer.name }} · Sin mensualidades.</p></div>

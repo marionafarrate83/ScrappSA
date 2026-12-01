@@ -7,9 +7,11 @@
   <meta name="description" content="Términos de uso, condiciones de compra y contacto de soporte de ScrapSA.app.">
   {% include 'partials/brand_head.html' %}
   {% include 'partials/analytics.html' %}
+  {% include 'partials/meta_pixel.html' %}
   <link rel="stylesheet" href="{{ url_for('static', filename='brand/landing.css') }}">
 </head>
 <body>
+  {% include 'partials/meta_pixel_noscript.html' %}
   <header class="wrap site-header">
     {% include 'partials/logo.html' %}
     <a class="btn btn-secondary" href="{{ url_for('landing') }}">Volver al inicio</a>
