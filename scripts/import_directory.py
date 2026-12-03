@@ -122,11 +122,23 @@ def build(source=None):
             CREATE INDEX business_municipality ON businesses(state, municipality, score DESC);
             CREATE INDEX business_sector ON businesses(sector, score DESC);
             CREATE INDEX business_size ON businesses(size, score DESC);
+            CREATE INDEX business_preview ON businesses(scian, state, municipality);
+            CREATE TABLE preview_counts AS
+                SELECT scian, state, municipality, COUNT(*) AS total,
+                    SUM(TRIM(phone) != '') AS phone, SUM(TRIM(email) != '') AS email,
+                    SUM(TRIM(website) != '') AS website
+                FROM businesses GROUP BY scian, state, municipality;
+            INSERT INTO preview_counts
+                SELECT scian, state, '', SUM(total), SUM(phone), SUM(email), SUM(website)
+                FROM preview_counts GROUP BY scian, state;
+            CREATE UNIQUE INDEX preview_count_key ON preview_counts(state, municipality, scian);
             ANALYZE;
         ''')
         metadata = {'total': total, 'edition': meta['edition'], 'states': meta['states'],
                     'sectors': meta['sect'], 'activities': meta['scian'],
                     'source': 'DENUE / INEGI', 'schema_version': SCHEMA_VERSION}
+        counts = con.execute("SELECT COUNT(*), SUM(TRIM(phone) != ''), SUM(TRIM(email) != ''), SUM(TRIM(website) != '') FROM businesses").fetchone()
+        metadata['contact_stats'] = {'total': counts[0], **{key: {'count': counts[i], 'percent': round(counts[i] * 100 / counts[0], 1) if counts[0] else 0} for i, key in enumerate(('phone', 'email', 'website'), 1)}}
         con.execute('INSERT INTO catalogue_metadata VALUES (?,?)', ('catalogue', json.dumps(metadata, ensure_ascii=False)))
         con.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
         con.commit()

@@ -1,4 +1,5 @@
 """Business conversion outbox and OpenAI adapter; no network calls in checkout."""
+import json
 import calendar
 import hashlib
 import os
@@ -91,8 +92,15 @@ def confirm_purchase(collection, stripe_data, context, source_url, customer_id=N
                             partialFilterExpression={'stripe_session_id': {'$type': 'string'}})
     sid = stripe_data['id']
     metadata = stripe_data.get('metadata') or {}
+    try:
+        landing_search = json.loads(metadata.get('landing_search', '{}'))
+        if not isinstance(landing_search, dict):
+            landing_search = {}
+        landing_search = {k: v[:160] for k, v in landing_search.items() if k in ('giro', 'estado', 'municipio') and isinstance(v, str)}
+    except (ValueError, TypeError):
+        landing_search = {}
     now = datetime.utcnow()
-    data = {'stripe_session_id': sid, 'stripe_payment_intent': stripe_data.get('payment_intent'),
+    data = {'landing_search': landing_search, 'stripe_session_id': sid, 'stripe_payment_intent': stripe_data.get('payment_intent'),
             'email': stripe_email(stripe_data),
             'name': metadata.get('name', ''), 'plan': metadata.get('plan', 'estandar'),
             'status': 'paid', 'created_at': now, 'confirmed_at': now,

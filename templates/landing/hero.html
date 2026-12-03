@@ -1,11 +1,11 @@
 <section class="wrap hero" aria-labelledby="hero-title">
   <div class="hero-copy">
     <p class="eyebrow">Encuentra. Prospecta. Vende.</p>
-    <h1 id="hero-title">{{ offer.headline }} <span class="accent">{{ offer.highlight }}</span></h1>
+    <h1 id="hero-title">{% if landing_search %}Todos los {{ landing_search.label }} de {{ landing_search.state_name }}, con teléfono, en Excel.{% else %}Todas las empresas de tu giro y zona, con teléfono, en Excel. $520 una sola vez.{% endif %}</h1>
     <p class="lead">{{ offer.subtitle }}</p>
-    <p class="benefit"><span class="pin" aria-hidden="true"></span>{{ offer.benefit }}</p>
+    <p class="benefit"><span class="pin" aria-hidden="true"></span>Consulta una muestra real antes de pagar</p>
     <div class="actions">
-      <a class="btn btn-primary btn-lg" href="/checkout{{ utm_suffix }}">{{ offer.cta }}</a>
+      <a class="btn btn-primary btn-lg" href="#preview-search">Ver empresas sin registro</a>{% include 'partials/guarantee_badge.html' %}
       <a class="btn btn-ghost btn-lg" href="#como-funciona">Conoce cómo funciona</a>
     </div>
     <ul class="facts" aria-label="Condiciones de la oferta">
@@ -13,11 +13,10 @@
       <li>{{ standard_offer.access }}</li>
       <li>Sin mensualidades</li>
     </ul>
-    <p class="fine">{{ standard_offer.availability }} · Exportas archivos CSV que abres en Excel.</p>
+    {% include 'partials/guarantee_badge.html' %}
+    {% include 'partials/contact_stats.html' %}
+    <p class="fine">{% if standard_offer.availability %}{{ standard_offer.availability }} · {% endif %} Exportas archivos CSV que abres en Excel.</p>
   </div>
-  {% if offer.hero_image %}
-  <img class="hero-image" src="{{ url_for('static', filename=offer.hero_image) }}" alt="{{ offer.hero_image_alt }}">
-  {% else %}
-  {% include 'landing/mock_search.html' %}
-  {% endif %}
+  {% include 'landing/preview_search.html' %}
 </section>
+<p class="wrap fine">{{ data_source }}</p>

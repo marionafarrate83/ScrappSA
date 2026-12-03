@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import csv
 import uuid
 import threading
@@ -30,13 +31,16 @@ import price_scraper as ps
 import maps_scraper as ms
 import economic_activity as ea
 from business_directory import create_blueprint
-from landing_offers import landing_offer, utm_suffix
+from landing_offers import landing_offer
+from landing_search import resolve as resolve_landing_search, search_params, flow_suffix
+from landing_trust import trust_context
+from public_preview import create_preview_blueprint
 from services import conversion_tracking as tracking
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'cambia-esto-en-produccion')
 SUPPORT_EMAIL = 'hola@scrapsa.app'
-TERMS_VERSION = '2026-11-30'
+TERMS_VERSION = '2026-12-03'
 
 # ── MongoDB ─────────────────────────────────────────────────
 _mongo_client = None
@@ -82,9 +86,10 @@ STRIPE_PLANS = {
 @app.context_processor
 def standard_offer_context():
     selected = STRIPE_PLANS['estandar']
-    return {'support_email': SUPPORT_EMAIL, 'utm_suffix': utm_suffix(request.args), 'standard_offer': {
+    trust = trust_context()
+    return {'support_email': SUPPORT_EMAIL, 'utm_suffix': flow_suffix(request.args), **trust, 'standard_offer': {
         **selected, 'price': f"${selected['amount'] / 100:,.0f} MXN",
-        'access': 'Pago único', 'availability': 'Oferta por tiempo limitado',
+        'access': 'Pago único', 'availability': trust['offer_availability'],
     }}
 
 
@@ -224,6 +229,10 @@ def ensure_indexes():
     except Exception:
         app.logger.warning('Purchase indexes unavailable; verify unique Stripe sessions before rollout')
     try:
+        LazyCollection('preview_rate_limits').create_index('expires_at', expireAfterSeconds=0)
+    except Exception:
+        app.logger.warning('Preview rate-limit TTL index unavailable')
+    try:
         users_col.create_index('username', unique=True)
         audit_col.create_index([('timestamp', DESCENDING)])
         audit_col.create_index('user')
@@ -255,6 +264,7 @@ def login_required(f):
 
 
 app.register_blueprint(create_blueprint(login_required))
+app.register_blueprint(create_preview_blueprint(LazyCollection('preview_rate_limits')))
 
 
 def admin_required(f):
@@ -531,6 +541,7 @@ def register():
                     'email': paid_purchase.get('email', ''),
                     'verified': True,
                     'stripe_session_id': paid_purchase.get('stripe_session_id'),
+                    'landing_search': paid_purchase.get('landing_search', {}),
                 }
                 session['purchase_verified'] = purchase
 
@@ -591,7 +602,7 @@ def register():
                         'user': tracking.browser_user(email, inserted.inserted_id) if tracking.measurement_allowed(request.cookies, request.headers) else {},
                         'id': tracking.event_id('registration', purchase.get('stripe_session_id', ''))}]
                 log_audit('register')
-                return redirect(url_for('index'))
+                return redirect(url_for('index') + flow_suffix(purchase.get('landing_search', {})))
             except Exception:
                 error = 'No fue posible crear la cuenta. Inténtalo nuevamente.'
 
@@ -1049,13 +1060,26 @@ def terms():
 def landing():
     if 'user_id' in session:
         return redirect(url_for('index'))
-    return render_template("landing.html", offer=landing_offer(request.args.get('v')))
+    search = None
+    if request.args.get('giro') and request.args.get('estado'):
+        try:
+            search = resolve_landing_search(request.args)
+        except (ValueError, OSError, sqlite3.Error):
+            pass
+    return render_template("landing.html", offer=landing_offer(request.args.get('v')), landing_search=search)
 
 
 @app.route("/app")
 @login_required
 def index():
+    initial_search = None
+    if request.args.get('giro'):
+        try:
+            initial_search = resolve_landing_search(request.args)
+        except (ValueError, OSError, sqlite3.Error):
+            pass
     return render_template("index.html",
+        initial_directory_search=initial_search,
         username=session.get('username'),
         is_admin=session.get('is_admin', False),
         ai_available=bool(os.environ.get('ANTHROPIC_API_KEY')),
@@ -1322,6 +1346,10 @@ def checkout():
     # One offer for all new purchases, including links to retired plans.
     plan = 'estandar'
     stripe_configured = bool(stripe.api_key)
+    try:
+        selected_search = search_params(resolve_landing_search(request.args)) if request.args.get('giro') else {}
+    except (ValueError, OSError, sqlite3.Error):
+        return render_template('checkout.html', plan=plan, stripe_configured=stripe_configured, error='La búsqueda no es válida o no está disponible. Vuelve al inicio para elegirla.'), 400
 
     if request.method == 'POST':
         name = (request.form.get('name') or '').strip()
@@ -1364,10 +1392,11 @@ def checkout():
                     }, 'quantity': 1}],
                     metadata={'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime',
                               'terms_version': TERMS_VERSION, 'terms_accepted_at': datetime.utcnow().isoformat() + 'Z',
-                              'tracking_version': '1', 'tracking_context_id': checkout_context_id},
+                              'tracking_version': '1', 'tracking_context_id': checkout_context_id,
+                              'landing_search': json.dumps(selected_search)},
                     payment_intent_data={'metadata': {'plan': plan, 'name': name, 'email': email, 'access_type': 'lifetime'}},
                     success_url=url_for('checkout_success', _external=True) + '?session_id={CHECKOUT_SESSION_ID}',
-                    cancel_url=url_for('checkout', _external=True) + '?plan=' + plan,
+                    cancel_url=url_for('checkout', _external=True) + flow_suffix(request.args),
                 )
                 return redirect(checkout_session.url, code=303)
             except Exception:
@@ -1405,6 +1434,7 @@ def checkout_success():
         session['purchase_verified'] = {
             'plan': plan, 'name': name, 'email': email,
             'verified': True, 'stripe_session_id': session_id,
+            'landing_search': (paid_purchase or {}).get('landing_search', {}),
         }
         register_url = url_for('register', _external=True)
         existing_purchase = purchases_col.find_one({'stripe_session_id': session_id})

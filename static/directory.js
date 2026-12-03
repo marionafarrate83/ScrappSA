@@ -6,6 +6,7 @@ const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp
 const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const selected = new Map();
 const statuses = ['Nuevo', 'Contactado', 'Interesado', 'Cliente', 'Descartado'];
+const campaignSearch = JSON.parse(document.getElementById('initial-directory-search')?.textContent || 'null');
 let rows = [], page = 1, total = 0, pages = 1, score = 1, metadata = null;
 let controller = null, municipalityController = null, timer = null, lists = [], activeList = null, database = null;
 let detailRecord = null, pendingRecords = [], pendingFromSelection = false, loading = false;
@@ -64,10 +65,15 @@ function parameters() {
   params.set('score', score);
   const activity = el('dir-activity').value.trim();
   if (activity) {
-    const code = activity.match(/^\d{6}/)?.[0];
-    const match = metadata?.activities.find(item => item[0] === code || normalize(item[1]) === normalize(activity));
-    if (match) { params.set('scian', match[0]); el('dir-activity').setCustomValidity(''); }
-    else { el('dir-activity').setCustomValidity('Elige una actividad de las sugerencias o escribe su código SCIAN de seis dígitos.'); el('dir-activity').reportValidity(); throw new Error('Selecciona una actividad SCIAN válida para aplicar el filtro.'); }
+    if (campaignSearch && activity === campaignSearch.label) {
+      params.set('scian', campaignSearch.codes.join(','));
+      el('dir-activity').setCustomValidity('');
+    } else {
+      const code = activity.match(/^\d{6}/)?.[0];
+      const match = metadata?.activities.find(item => item[0] === code || normalize(item[1]) === normalize(activity));
+      if (match) { params.set('scian', match[0]); el('dir-activity').setCustomValidity(''); }
+      else { el('dir-activity').setCustomValidity('Elige una actividad de las sugerencias o escribe su código SCIAN de seis dígitos.'); el('dir-activity').reportValidity(); throw new Error('Selecciona una actividad SCIAN válida para aplicar el filtro.'); }
+    }
   } else el('dir-activity').setCustomValidity('');
   if (params.has('postal_code') && !/^\d{1,5}$/.test(params.get('postal_code'))) throw new Error('El código postal debe contener entre uno y cinco números.');
   return params;
@@ -340,6 +346,12 @@ async function initialize() {
   el('dir-state').innerHTML = option('', 'Todo México') + metadata.states.map(s => option(s.st, `${s.name} (${number(s.n)})`)).join('');
   el('dir-sector').innerHTML = option('', 'Todos los sectores') + metadata.sectors.map(s => option(s,s)).join('');
   el('dir-activities').innerHTML = metadata.activities.map(([code,name]) => option(`${code} · ${name}`, name)).join('');
+  if (campaignSearch) {
+    el('dir-state').value = campaignSearch.estado;
+    await updateMunicipalities();
+    el('dir-municipality').value = campaignSearch.municipio || '';
+    el('dir-activity').value = campaignSearch.label;
+  }
   await search();
 }
 openDatabase().then(refreshLists).catch(error => notify(error.message));

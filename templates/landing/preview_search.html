@@ -1,0 +1,12 @@
+<div class="preview" id="preview-search">
+  <h2>Prueba el directorio sin registro</h2>
+  <form id="preview-form">
+    <label for="preview-giro">Giro o actividad</label><select id="preview-giro" required><option value="">Cargando actividades…</option></select>
+    <label for="preview-state">Estado</label><select id="preview-state" required><option value="">Selecciona un estado</option></select>
+    <label for="preview-municipality">Municipio o alcaldía (opcional)</label><select id="preview-municipality" disabled><option value="">Todos los municipios</option></select>
+    <button class="btn btn-primary btn-lg" type="submit" id="preview-submit" disabled>Ver empresas</button>
+  </form>
+  <p id="preview-status" role="status" aria-live="polite"></p>
+  <div id="preview-results" aria-busy="false"></div>
+  <div id="preview-unlock" hidden><a class="btn btn-primary btn-lg" data-search-cta href="/checkout{{ utm_suffix }}">Desbloquear todas por $520 — pago único</a>{% include 'partials/guarantee_badge.html' %}</div>
+</div>

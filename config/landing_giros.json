@@ -1,0 +1,5 @@
+{
+  "restaurantes": {"label": "restaurantes", "scian": ["722511", "722512", "722513", "722514", "722516", "722517", "722518"]},
+  "dentistas": {"label": "dentistas", "scian": ["621211", "621212"]},
+  "talleres-mecanicos": {"label": "talleres mecánicos", "scian": ["811111", "811119"]}
+}

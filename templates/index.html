@@ -643,7 +643,9 @@ function renderLider(r) {
 
 renderHeader();
 </script>
+<script type="application/json" id="initial-directory-search">{{ initial_directory_search|tojson }}</script>
 <script type="module" src="{{ url_for('static', filename='directory.js') }}"></script>
+<script type="application/json" id="initial-directory-search">{{ initial_directory_search|tojson }}</script>
 <script type="module" src="{{ url_for('static', filename='maps_lists.js') }}"></script>
 </body>
 </html>

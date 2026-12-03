@@ -20,7 +20,7 @@
     <form data-track-checkout method="POST" action="/checkout{{ utm_suffix }}"><input type="hidden" name="plan" value="estandar">
       <div class="grid"><div>
         <section class="card card-body">
-          <h2>Tu paquete</h2><div class="offer"><strong>{{ standard_offer.name }}</strong><p class="offer-price">{{ standard_offer.price }} · {{ standard_offer.access }}</p><p>Directorio de empresas, filtros, listas y seguimiento, búsqueda de negocios, actividad económica y exportaciones CSV / JSON.</p><p>La oferta termina; tu acceso no vence al terminar la promoción.</p></div>
+          <h2>Tu paquete</h2><div class="offer"><strong>{{ standard_offer.name }}</strong><p class="offer-price">{{ standard_offer.price }} · {{ standard_offer.access }}</p>{% include 'partials/guarantee_badge.html' %}<p>Directorio de empresas, filtros, listas y seguimiento, búsqueda de negocios, actividad económica y exportaciones CSV / JSON.</p></div>
           <h2>Datos para tu acceso</h2><div class="fields">
             <div class="field"><label for="name">Nombre completo</label><input id="name" name="name" maxlength="120" value="{{ request.form.get('name', '') }}" autocomplete="name" required></div>
             <div class="field"><label for="email">Correo electrónico</label><input id="email" name="email" type="email" maxlength="254" value="{{ request.form.get('email', '') }}" autocomplete="email" required></div>
@@ -35,8 +35,8 @@
           <input id="accept-terms" name="accept_terms" type="checkbox" value="yes" required {% if request.form.get('accept_terms') == 'yes' %}checked{% endif %}>
           <span>He leído y acepto los <a href="{{ url_for('legal') }}" target="_blank" rel="noopener">términos y condiciones</a>.</span>
         </label>
-        <button id="checkout-pay" class="btn" type="submit" data-payment-available="{{ 'true' if stripe_configured else 'false' }}" disabled>{% if stripe_configured %}Pagar {{ standard_offer.price }}{% else %}Pago no disponible{% endif %}</button>
-        <p class="fine">Pago único por un acceso individual. El fin de la promoción no cambia la vigencia de tu acceso. Tu cuenta se habilita después de confirmar el pago.</p>
+        <button id="checkout-pay" class="btn" type="submit" data-payment-available="{{ 'true' if stripe_configured else 'false' }}" disabled>{% if stripe_configured %}Pagar {{ standard_offer.price }}{% else %}Pago no disponible{% endif %}</button>{% include 'partials/guarantee_badge.html' %}
+        <p class="fine">Pago único por un acceso individual. Tu cuenta se habilita después de confirmar el pago.</p>
         <a class="back" href="/{{ utm_suffix }}#precios">Volver a la oferta</a>
         <p class="fine">¿Necesitas ayuda con tu compra? <a href="mailto:{{ support_email }}">{{ support_email }}</a></p>
       </aside></div>

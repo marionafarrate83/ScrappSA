@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Busca en más de 2.5 millones de empresas de México por giro, estado y municipio. Consulta contactos disponibles y crea listas. Pago único.">
+  <meta name="description" content="Busca empresas de México por giro, estado y municipio. Consulta contactos disponibles y crea listas. Pago único.">
   <title>Directorio de empresas en México | ScrapSA.app</title>
   <link rel="canonical" href="https://www.scrapsa.app/">
   {% include 'partials/brand_head.html' %}
@@ -24,10 +24,12 @@
     {% include 'landing/use_cases.html' %}
     {% include 'landing/features.html' %}
     {% include 'landing/product.html' %}
+    {% include 'landing/testimonials.html' %}
     {% include 'landing/pricing.html' %}
     {% include 'landing/faq.html' %}
     {% include 'landing/final_cta.html' %}
   </main>
   {% include 'landing/footer.html' %}
+<script src="{{ url_for('static', filename='brand/landing-preview.js') }}" defer></script>
 </body>
 </html>

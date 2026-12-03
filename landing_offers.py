@@ -11,7 +11,7 @@ DEFAULT_OFFER = {
     'highlight': 'están aquí.',
     'subtitle': 'Encuentra empresas mexicanas por giro y ubicación, genera tus propias listas '
                 'de prospectos y exporta tus resultados a Excel.',
-    'benefit': 'Más de 2 millones de empresas',
+    'benefit': 'Consulta una muestra real antes de pagar',
     # Ruta dentro de static/. Vacío: se muestra la representación del producto.
     'hero_image': '',
     'hero_image_alt': '',

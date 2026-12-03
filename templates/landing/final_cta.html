@@ -2,8 +2,8 @@
   <div class="cta">
     <div>
       <h2 id="cta-title">Encuentra. Prospecta. <span class="accent">Vende.</span></h2>
-      <p>{{ standard_offer.name }} · {{ standard_offer.price }} · {{ standard_offer.access }} · {{ standard_offer.availability }}</p>
+      <p>{{ standard_offer.name }} · {{ standard_offer.price }} · {{ standard_offer.access }}{% if standard_offer.availability %} · {{ standard_offer.availability }}{% endif %}</p>
     </div>
-    <a class="btn btn-primary btn-lg" href="/checkout{{ utm_suffix }}">{{ offer.cta }}</a>
+    <a class="btn btn-primary btn-lg" href="/checkout{{ utm_suffix }}">{{ offer.cta }}</a>{% include 'partials/guarantee_badge.html' %}
   </div>
 </section>

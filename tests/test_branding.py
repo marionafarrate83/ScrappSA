@@ -27,25 +27,25 @@ class BrandingTests(unittest.TestCase):
 
     def test_default_landing_message(self):
         text = self.page('/')
-        for expected in ('Tus próximos clientes', 'están aquí.', 'Encuentra. Prospecta. Vende.',
-                         'Más de 2 millones de empresas', 'Sin mensualidades', 'Empieza a prospectar',
-                         'Conoce cómo funciona', 'datos ficticios'):
+        for expected in ('Todas las empresas de tu giro y zona, con teléfono, en Excel. $520 una sola vez.',
+                         'Encuentra. Prospecta. Vende.', 'Sin mensualidades', 'Empieza a prospectar',
+                         'Conoce cómo funciona', 'Ver empresas'):
             self.assertIn(expected, text)
-        self.assertNotIn('Testimonios', text)
+        self.assertNotIn('datos ficticios', text)
+        self.assertNotIn('Lo que dicen nuestros clientes', text)
 
     def test_variants_change_message_but_not_price(self):
         for key, variant in OFFER_VARIANTS.items():
             with self.subTest(key=key):
                 text = self.page(f'/?v={key}')
-                self.assertIn(variant['headline'], text)
-                self.assertIn(variant['highlight'], text)
+                self.assertIn(variant['subtitle'], text)
                 self.assertIn('$520 MXN', text)
                 self.assertEqual(text.count('class="card is-featured"'), 1)
                 self.assertLessEqual(set(variant), set(DEFAULT_OFFER))
 
     def test_unknown_variant_falls_back_without_echoing_input(self):
         text = self.page('/?v=<script>alert(1)</script>')
-        self.assertIn(DEFAULT_OFFER['headline'], text)
+        self.assertIn('Todas las empresas de tu giro y zona', text)
         self.assertNotIn('<script>alert(1)', text)
         self.assertNotIn('is-featured', text)
 
@@ -69,7 +69,7 @@ class BrandingTests(unittest.TestCase):
             response = self.client.post('/checkout?utm_source=meta', data={'accept_terms': 'yes', 'name': 'Ana', 'email': 'ana@example.com'})
         self.assertEqual(response.status_code, 303)
         self.assertEqual(create.call_args.kwargs['line_items'][0]['price_data']['unit_amount'], 52000)
-        self.assertNotIn('utm', str(create.call_args.kwargs))
+        self.assertIn('utm_source=meta', create.call_args.kwargs['cancel_url'])
 
     def test_brand_assets_are_served(self):
         for name in ('tokens.css', 'base.css', 'landing.css', 'auth.css', 'app.css', 'admin.css', 'site.webmanifest',

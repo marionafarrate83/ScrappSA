@@ -1,0 +1,1 @@
+{% if testimonials %}<section class="wrap section" aria-label="Testimonios"><h2>Lo que dicen nuestros clientes</h2><div class="grid-3">{% for item in testimonials %}<figure class="card"><blockquote>{{ item.quote }}</blockquote><figcaption>{{ item.name }}{% if item.company %} · {{ item.company }}{% endif %}</figcaption></figure>{% endfor %}</div></section>{% endif %}

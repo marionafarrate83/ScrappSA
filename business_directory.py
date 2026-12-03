@@ -12,7 +12,7 @@ import sqlite3
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 EXPORT_LIMIT = 50000
 PAGE_SIZE = 50
 FIELDS = ['id', 'name', 'legal_name', 'sector', 'size', 'staff', 'state_name',
@@ -46,11 +46,17 @@ def integer(value, default, minimum, maximum):
 
 def filters(args):
     conditions, values = [], []
-    for key in ['state', 'municipality', 'sector', 'size', 'scian']:
+    for key in ['state', 'municipality', 'sector', 'size']:
         value = args.get(key, '').strip()[:160]
         if value:
             conditions.append(f'b.{key} = ?')
             values.append(value)
+    codes = args.get('scian', '').split(',') if args.get('scian') else []
+    if codes:
+        if len(codes) > 30 or any(not re.fullmatch(r'\d{6}', code) for code in codes):
+            raise ValueError('Selecciona una actividad SCIAN válida.')
+        conditions.append('b.scian IN (' + ','.join('?' for _ in codes) + ')')
+        values.extend(codes)
     for key in ['phone', 'email', 'website']:
         if args.get(key) == '1':
             conditions.append(f"b.{key} != ''")
