@@ -19,4 +19,4 @@
   </div>
   {% include 'landing/preview_search.html' %}
 </section>
-<p class="wrap fine">{{ data_source }}</p>
+{% if data_source %}<p class="wrap fine">{{ data_source }}</p>{% endif %}

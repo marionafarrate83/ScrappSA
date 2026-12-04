@@ -52,14 +52,12 @@ de consentimiento existente. No se añadieron conversiones nuevas a Meta Pixel.
 ## Datos pendientes del propietario
 
 - `DIRECTORY_SOURCE_LABEL`: TODO Mario confirma fuente exacta y atribución. Sin
-  configurar se muestra un TODO visible; el repositorio solo declara DENUE/INEGI.
+  configurar se oculta la línea de fuente; el repositorio solo declara DENUE/INEGI.
 - `REFUND_GUARANTEE_ENABLED=false`: TODO Mario confirma garantía y términos.
   Para mostrar badges y cláusula en `/legales`, configurar también
   `REFUND_GUARANTEE_TERMS` con términos aprobados. Habilitar el flag solo no basta.
 - `OFFER_DEADLINE`: fecha ISO `YYYY-MM-DD`. Vacía, inválida o vencida oculta mensajes
   de urgencia. La fecha se evalúa en America/Mexico_City.
-- `config/testimonials.json`: vacío por defecto. Añadir solo testimonios autorizados
-  con `quote`, `name` y `company` opcional. La sección no se renderiza si está vacío.
 
 Las exportaciones existentes son CSV/JSON; Excel abre CSV. El texto del hero
 solicitado no agrega un formato XLSX ni modifica el límite de 50,000 registros por

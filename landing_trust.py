@@ -1,10 +1,8 @@
 """Owner-confirmed commercial statements; disabled until configured."""
 import sqlite3
-import json
 import os
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
-from landing_search import ROOT
 from business_directory import metadata
 from functools import lru_cache
 
@@ -38,6 +36,5 @@ def trust_context():
     return {'offer_availability': availability,
             'guarantee_enabled': os.getenv('REFUND_GUARANTEE_ENABLED', 'false').lower() == 'true' and bool(terms),
             'guarantee_terms': terms,
-            'data_source': os.getenv('DIRECTORY_SOURCE_LABEL', '').strip() or 'TODO: Mario confirma la fuente exacta del catálogo (fuente declarada: DENUE / INEGI).',
-            'catalogue_stats': stats,
-            'testimonials': json.loads((ROOT / 'config/testimonials.json').read_text())}
+            'data_source': os.getenv('DIRECTORY_SOURCE_LABEL', '').strip(),
+            'catalogue_stats': stats}

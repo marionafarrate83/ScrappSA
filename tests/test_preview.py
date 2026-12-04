@@ -98,7 +98,6 @@ class PreviewTests(unittest.TestCase):
         context = trust_context()
         self.assertFalse(context['guarantee_enabled'])
         self.assertEqual(context['offer_availability'], '')
-        self.assertEqual(context['testimonials'], [])
         self.assertEqual(context['catalogue_stats']['phone']['percent'], 100)
         with patch.dict(os.environ, {'REFUND_GUARANTEE_ENABLED': 'true'}):
             self.assertFalse(trust_context()['guarantee_enabled'])
